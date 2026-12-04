@@ -123,6 +123,34 @@ WHERE deleted = 0 AND start_ms >= ? AND start_ms < ?
     return row['s'] as int;
   }
 
+  /// Finished and stopped sessions and focus time, over all history.
+  ({int completed, int stopped, int seconds}) totals() {
+    final row = _db.raw.select('''
+SELECT coalesce(sum(result = 'completed'), 0) AS c,
+  coalesce(sum(result = 'stopped'), 0) AS s,
+  coalesce(sum(focused_seconds), 0) AS t
+FROM sessions WHERE deleted = 0
+''').first;
+    return (
+      completed: row['c'] as int,
+      stopped: row['s'] as int,
+      seconds: row['t'] as int,
+    );
+  }
+
+  /// When each finished session since [from] started (for streaks).
+  List<DateTime> completedStartsSince(DateTime from) {
+    final rows = _db.raw.select(
+      '''
+SELECT start_ms FROM sessions
+WHERE deleted = 0 AND result = 'completed' AND start_ms >= ?
+ORDER BY start_ms
+''',
+      [from.millisecondsSinceEpoch],
+    );
+    return [for (final row in rows) _time(row['start_ms'] as int)];
+  }
+
   /// Hides a session (kept as a tombstone for sync later).
   void delete(String id) {
     _db.raw.execute(
