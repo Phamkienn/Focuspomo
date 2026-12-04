@@ -40,8 +40,14 @@ class FakeAlerts implements TimerAlerts {
     end = null;
   }
 
+  /// The sound and vibration flags of the last [ring].
+  (bool, bool)? lastRing;
+
   @override
-  void ring({bool sound = true, bool haptics = true}) => rings++;
+  void ring({bool sound = true, bool haptics = true}) {
+    rings++;
+    lastRing = (sound, haptics);
+  }
 }
 
 /// A data folder and key that outlive one [AppServices], to test restarts.

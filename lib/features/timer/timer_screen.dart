@@ -8,6 +8,7 @@ import '../../app_services.dart';
 import '../../domain/task.dart';
 import '../../domain/timer_engine.dart';
 import '../../theme/pomo_theme.dart';
+import '../../widgets/round_icon_button.dart';
 import '../pile/tilt.dart';
 import '../pile/week_pile.dart';
 import '../settings/settings_controller.dart';
@@ -908,36 +909,6 @@ class _TopBar extends StatelessWidget {
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-/// A round button with a soft fill, for the top corners of a screen.
-class RoundIconButton extends StatelessWidget {
-  const RoundIconButton({
-    super.key,
-    required this.icon,
-    required this.tooltip,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.pomo;
-    return Material(
-      color: c.chip,
-      shape: const CircleBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: IconButton(
-        icon: Icon(icon),
-        color: c.textPrimary,
-        tooltip: tooltip,
-        onPressed: onPressed,
       ),
     );
   }

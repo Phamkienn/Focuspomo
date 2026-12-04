@@ -199,6 +199,23 @@ abstract final class PomoTheme {
       fontFamily: fontFamily,
       scaffoldBackgroundColor: c.bgBottom,
       extensions: <ThemeExtension<dynamic>>[c],
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
+              ? Colors.white.withValues(alpha: 0.45)
+              : Colors.white,
+        ),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          final on = states.contains(WidgetState.selected);
+          final color = on
+              ? PomoTokens.tomato
+              : c.textSecondary.withValues(alpha: 0.35);
+          return states.contains(WidgetState.disabled)
+              ? color.withValues(alpha: color.a * 0.4)
+              : color;
+        }),
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+      ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: c.textPrimary,

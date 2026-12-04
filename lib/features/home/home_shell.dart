@@ -38,6 +38,8 @@ class _HomeShellState extends State<HomeShell>
 
   final _pages = PageController(initialPage: timerPage);
 
+  late final TiltSource _tilt = widget.tilt ?? SensorTilt.forThisDevice();
+
   /// 0 = closed, 1 = the summary covers the timer.
   late final AnimationController _summary = AnimationController(
     vsync: this,
@@ -140,7 +142,10 @@ class _HomeShellState extends State<HomeShell>
                 _onSummaryMoved();
               }),
               children: [
-                SettingsScreen(onBack: () => _goTo(timerPage)),
+                SettingsScreen(
+                  onBack: () => _goTo(timerPage),
+                  tiltAvailable: _tilt is! NoTilt,
+                ),
                 _KeepAlive(
                   child: GestureDetector(
                     onVerticalDragUpdate: _canSwipe && _page == timerPage
@@ -151,7 +156,7 @@ class _HomeShellState extends State<HomeShell>
                         : null,
                     child: TimerScreen(
                       visible: _timerVisible,
-                      tilt: widget.tilt,
+                      tilt: _tilt,
                       onSettings: () => _goTo(settingsPage),
                       onSummary: _openSummary,
                       onCalendar: () => _goTo(calendarPage),
