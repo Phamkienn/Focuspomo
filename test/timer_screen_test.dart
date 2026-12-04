@@ -1,35 +1,281 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pomo/app.dart';
+import 'package:pomo/app_services.dart';
+import 'package:pomo/domain/timer_engine.dart';
 import 'package:pomo/features/timer/tomato_mascot.dart';
 
+import 'support/test_app.dart';
+
+/// One frame to start transitions, then time for them to finish.
+Future<void> settle(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+}
+
 void main() {
-  Future<void> pumpAt(WidgetTester tester, Size logical, double dpr) async {
-    tester.view.physicalSize = logical * dpr;
+  late TestDevice device;
+  AppServices? services;
+
+  setUp(() => device = TestDevice());
+
+  Future<AppServices> launch(
+    WidgetTester tester, {
+    Size size = const Size(360, 780),
+    double dpr = 3,
+  }) async {
+    tester.view.physicalSize = size * dpr;
     tester.view.devicePixelRatio = dpr;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const PomoApp());
-    await tester.pump(const Duration(milliseconds: 300));
+    final opened = services = await device.open();
+    await tester.pumpWidget(PomoApp(services: opened));
+    await settle(tester);
+    return opened;
   }
 
-  testWidgets('shows the timer face', (tester) async {
-    await pumpAt(tester, const Size(360, 780), 3);
+  /// Closes the app like the OS would: no timers may be left behind.
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    services?.dispose();
+    services = null;
+  }
 
+  Future<void> holdToStop(WidgetTester tester) async {
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('Giữ để dừng')),
+    );
+    await tester.pump(); // the hold animation starts on this frame
+    await tester.pump(const Duration(milliseconds: 1600));
+    await gesture.up();
+    await settle(tester);
+  }
+
+  testWidgets('idle: the first task, its cycles and today so far', (
+    tester,
+  ) async {
+    await launch(tester);
     expect(find.text('25:00'), findsOneWidget);
     expect(find.text('Học tập'), findsOneWidget);
+    expect(find.text('Cycle 1/4'), findsOneWidget);
     expect(find.text('Bắt đầu'), findsOneWidget);
+    expect(find.text('Hôm nay chưa có phiên nào'), findsOneWidget);
     expect(find.byType(TomatoMascot), findsOneWidget);
-    expect(find.textContaining('Bản thử Phase 0'), findsOneWidget);
+    await close(tester);
   });
 
-  testWidgets('Start explains it is not ready yet', (tester) async {
-    await pumpAt(tester, const Size(360, 780), 3);
+  testWidgets('a full cycle: focus, good job, break, then cycle 2', (
+    tester,
+  ) async {
+    final app = await launch(tester);
 
     await tester.tap(find.text('Bắt đầu'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 750));
+    await settle(tester);
+    expect(find.text('25:00'), findsOneWidget);
+    expect(find.text('Giữ để dừng'), findsOneWidget);
+    expect(find.text('Học tập · cycle 1/4'), findsOneWidget);
 
-    expect(find.text('Bộ đếm giờ sẽ có ở Phase 1'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('24:59'), findsOneWidget);
+
+    await tester.pump(const Duration(minutes: 25));
+    await settle(tester);
+    expect(find.text('Làm tốt lắm!'), findsOneWidget);
+    expect(find.text('Xong cycle 1/4 · Học tập'), findsOneWidget);
+    expect(device.alerts.rings, 1);
+
+    await tester.tap(find.text('Nghỉ ngắn 5 phút'));
+    await settle(tester);
+    expect(find.text('Nghỉ ngắn'), findsOneWidget);
+    expect(find.text('05:00'), findsOneWidget);
+    expect(find.text('Dừng nghỉ'), findsOneWidget);
+
+    await tester.pump(const Duration(minutes: 5));
+    await settle(tester);
+    expect(app.timer.state.phase, TimerPhase.idle);
+    expect(find.text('Hết giờ nghỉ · sẵn sàng chưa?'), findsOneWidget);
+    expect(find.text('Cycle 2/4'), findsOneWidget);
+    expect(find.text('Hôm nay: 1 cycle · 25m tập trung'), findsOneWidget);
+    expect(device.alerts.rings, 2);
+    await close(tester);
+  });
+
+  testWidgets('hold to stop after 2 minutes keeps a stopped session', (
+    tester,
+  ) async {
+    final app = await launch(tester);
+    await tester.tap(find.text('Bắt đầu'));
+    await settle(tester);
+    await tester.pump(const Duration(minutes: 2));
+
+    await holdToStop(tester);
+    expect(app.timer.state.phase, TimerPhase.idle);
+    expect(find.text('Hôm nay: 0 cycle · 2m tập trung'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('letting go early does not stop', (tester) async {
+    final app = await launch(tester);
+    await tester.tap(find.text('Bắt đầu'));
+    await settle(tester);
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('Giữ để dừng')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.up();
+    await settle(tester);
+    expect(app.timer.state.phase, TimerPhase.focus);
+    await close(tester);
+  });
+
+  testWidgets('stopping in the first minute saves nothing', (tester) async {
+    await launch(tester);
+    await tester.tap(find.text('Bắt đầu'));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 30));
+
+    await holdToStop(tester);
+    expect(find.text('Chưa đủ 1 phút nên không lưu'), findsOneWidget);
+    expect(find.text('Hôm nay chưa có phiên nào'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('+5 phút adds time to the same session', (tester) async {
+    final app = await launch(tester);
+    await tester.tap(find.text('Bắt đầu'));
+    await settle(tester);
+    await tester.pump(const Duration(minutes: 25));
+    await settle(tester);
+
+    await tester.tap(find.text('+5 phút'));
+    await settle(tester);
+    expect(find.text('Học tập · cycle 1/4 · thêm giờ'), findsOneWidget);
+    expect(find.text('05:00'), findsOneWidget);
+
+    await tester.pump(const Duration(minutes: 5));
+    await settle(tester);
+    expect(find.text('Làm tốt lắm!'), findsOneWidget);
+
+    await tester.tap(find.text('Bỏ qua nghỉ'));
+    await settle(tester);
+    expect(app.timer.state.cycle, 2, reason: 'skipping starts cycle 2');
+    expect(app.timer.state.phase, TimerPhase.focus);
+    await holdToStop(tester);
+    expect(find.text('Hôm nay: 1 cycle · 30m tập trung'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('notifications follow the timer', (tester) async {
+    final app = await launch(tester);
+    await tester.tap(find.text('Bắt đầu'));
+    await settle(tester);
+
+    final alerts = device.alerts;
+    expect(alerts.calls, containsAllInOrder(['schedule', 'permission']));
+    expect(
+      alerts.end,
+      app.timer.state.segmentStart!.add(const Duration(minutes: 25)),
+    );
+    expect(alerts.runningTitle, 'Học tập');
+    expect(alerts.doneTitle, 'Hết giờ tập trung');
+    expect(alerts.doneBody, 'Học tập: xong cycle 1/4. Nghỉ ngắn nhé.');
+
+    await tester.pump(const Duration(minutes: 3));
+    await holdToStop(tester);
+    expect(alerts.calls.last, 'cancel');
+    expect(
+      alerts.calls.where((c) => c == 'permission'),
+      hasLength(1),
+      reason: 'asked once',
+    );
+    await close(tester);
+  });
+
+  testWidgets('a running timer survives closing the app', (tester) async {
+    var app = await launch(tester);
+    await tester.tap(find.text('Bắt đầu'));
+    await settle(tester);
+    await tester.pump(const Duration(minutes: 1));
+    await close(tester);
+
+    app = await launch(tester);
+    expect(app.timer.state.phase, TimerPhase.focus);
+    expect(find.text('24:00'), findsOneWidget);
+
+    await tester.pump(const Duration(minutes: 24));
+    await settle(tester);
+    expect(find.text('Làm tốt lắm!'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('the task picker switches task', (tester) async {
+    await launch(tester);
+    await tester.tap(find.text('Học tập'));
+    await settle(tester);
+    expect(find.text('Chọn task'), findsOneWidget);
+    expect(find.text('15 phút × 2 cycle'), findsOneWidget);
+
+    await tester.tap(find.text('Đọc'));
+    await settle(tester);
+    expect(find.text('Chọn task'), findsNothing);
+    expect(find.text('15:00'), findsOneWidget);
+    expect(find.text('Cycle 1/2'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('a new task can take a suggested split', (tester) async {
+    final app = await launch(tester);
+    await tester.tap(find.text('Học tập'));
+    await settle(tester);
+    await tester.tap(find.text('Task mới'));
+    await settle(tester);
+
+    await tester.enterText(find.byType(EditableText).first, 'TOEIC');
+    await tester.enterText(find.byKey(const ValueKey('split-total')), '30-40');
+    await tester.pump();
+    expect(find.text('1×30m = 30m'), findsOneWidget);
+    expect(find.text('2×20m + 1 nghỉ 5m = 45m'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('even-2')),
+      findsNothing,
+      reason: '2×20m is already suggested above',
+    );
+    expect(find.byKey(const ValueKey('even-4')), findsOneWidget);
+
+    final chip = find.byKey(const ValueKey('split-2×20m'));
+    await tester.ensureVisible(chip);
+    await tester.pump();
+    await tester.tap(chip);
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const ValueKey('task-total')));
+    await tester.pump();
+    expect(
+      find.text('Tổng: 2 × 20 phút = 40m tập trung · cả nghỉ ≈ 45m'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Lưu'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1)); // page and sheet close
+    expect(find.text('Task mới'), findsNothing);
+    expect(find.text('20:00'), findsOneWidget);
+    expect(find.text('TOEIC'), findsOneWidget);
+    expect(find.text('Cycle 1/2'), findsOneWidget);
+    expect(app.tasks.tasks.map((t) => t.name), contains('TOEIC'));
+    await close(tester);
+  });
+
+  testWidgets('a task needs a name', (tester) async {
+    await launch(tester);
+    await tester.tap(find.text('Học tập'));
+    await settle(tester);
+    await tester.tap(find.text('Task mới'));
+    await settle(tester);
+    await tester.tap(find.text('Lưu'));
+    await tester.pump();
+    expect(find.text('Đặt tên cho task'), findsOneWidget);
+    await close(tester);
   });
 
   // Window sizes of the three devices, plus a very small window.
@@ -42,17 +288,35 @@ void main() {
   };
   for (final MapEntry(key: name, value: (size, dpr)) in sizes.entries) {
     testWidgets('lays out without overflow: $name', (tester) async {
-      await pumpAt(tester, size, dpr);
+      await launch(tester, size: size, dpr: dpr);
       expect(tester.takeException(), isNull);
       expect(find.text('25:00'), findsOneWidget);
+
+      await tester.tap(find.text('Bắt đầu'));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+
+      await tester.pump(const Duration(minutes: 25));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Làm tốt lắm!'), findsOneWidget);
+
+      await tester.tap(find.text('Nghỉ ngắn 5 phút'));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      await close(tester);
     });
   }
 
   testWidgets('dark mode renders', (tester) async {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
-    await pumpAt(tester, const Size(360, 780), 3);
+    await launch(tester);
     expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Bắt đầu'));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    await close(tester);
   });
 
   group('mascot motion', () {

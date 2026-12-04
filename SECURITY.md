@@ -10,14 +10,21 @@
    CI đọc bản APK: nếu app xin quyền nào ngoài danh sách
    [`tool/allowed_android_permissions.txt`](tool/allowed_android_permissions.txt) thì build báo lỗi.
    Thêm một dòng vào danh sách đó là một quyết định bảo mật, phải ghi lý do trong commit.
+   Hiện app chỉ xin: **thông báo** (`POST_NOTIFICATIONS`) và **báo thức đúng giờ**
+   (`USE_EXACT_ALARM`, và `SCHEDULE_EXACT_ALARM` chỉ cho Android 12) để báo hết giờ khi app đóng.
+   Màn hình khoá chỉ hiện đồng hồ đếm ngược, không hiện tên task.
    **Từ Phase 3** (sync với Notion) mới thêm quyền Internet, và chỉ dùng cho **api.notion.com** qua HTTPS:
    code có danh sách địa chỉ được phép (gọi địa chỉ khác là bị chặn) và CI kiểm tra không có địa chỉ mạng nào khác trong code.
    Android chỉ có quyền Internet kiểu bật/tắt, không giới hạn được theo địa chỉ, nên lớp giới hạn này nằm trong code của repo.
 4. **Không SDK bên thứ ba** (analytics, quảng cáo, báo lỗi). App không gửi dữ liệu đi đâu.
    Analytics của Flutter cũng tắt khi build.
-5. **Dữ liệu trên máy** (từ Phase 1): SQLite mã hoá, khoá giải mã nằm trong kho khoá của hệ điều hành
-   (Android Keystore, iPad Keychain, Windows Credential Manager).
+5. **Dữ liệu trên máy** (từ Phase 1a): một file SQLite mã hoá bằng SQLite3MultipleCiphers (ChaCha20-Poly1305).
+   Khoá là 32 byte ngẫu nhiên, tạo trên máy lúc mở app lần đầu, chỉ nằm trong kho khoá của hệ điều hành
+   (Android Keystore; iPad Keychain, chỉ máy này, không lên iCloud; Windows DPAPI gắn với tài khoản Windows).
+   Mất khoá (ví dụ xoá dữ liệu app) thì app báo lỗi và **không bao giờ tự ghi đè** dữ liệu cũ;
+   bạn chọn "Bắt đầu lại" thì file cũ được cất sang bên (vẫn mã hoá).
    Android tắt sao lưu lên cloud (`allowBackup=false` + `data_extraction_rules.xml`).
+   Test trong CI kiểm tra: file không đọc được khi thiếu khoá, khoá sai bị từ chối, không có chữ nào lộ ra trong file.
 6. **Notion** (từ Phase 3): mỗi máy một integration token riêng, quyền tối thiểu, chỉ kết nối database Schedule.
    Token chỉ lưu trong kho khoá của máy, không bao giờ nằm trong repo hay file.
    App chỉ nói chuyện qua HTTPS với `api.notion.com`.

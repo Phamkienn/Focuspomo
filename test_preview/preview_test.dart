@@ -12,8 +12,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pomo/app.dart';
+import 'package:pomo/app_services.dart';
 import 'package:pomo/features/timer/tomato_mascot.dart';
 import 'package:pomo/theme/tokens.dart';
+
+import '../test/support/test_app.dart';
 
 Future<void> _loadFonts() async {
   final nunito = FontLoader('Nunito');
@@ -46,23 +49,94 @@ void main() {
     'windows': (Size(400, 680), 1.5, Brightness.light),
   };
 
+  Future<AppServices> launch(
+    WidgetTester tester,
+    Size size,
+    double dpr,
+    Brightness brightness,
+  ) async {
+    tester.view.physicalSize = size * dpr;
+    tester.view.devicePixelRatio = dpr;
+    tester.platformDispatcher.platformBrightnessTestValue = brightness;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    final services = await TestDevice().open();
+    await tester.pumpWidget(PomoApp(services: services));
+    await tester.pump(const Duration(milliseconds: 400));
+    return services;
+  }
+
+  Future<void> close(WidgetTester tester, AppServices services) async {
+    await tester.pumpWidget(const SizedBox());
+    services.dispose();
+  }
+
+  Future<void> shoot(String name) => expectLater(
+    find.byType(PomoApp),
+    matchesGoldenFile('../docs/screenshots/$name.png'),
+  );
+
   for (final MapEntry(key: name, value: (size, dpr, brightness))
       in shots.entries) {
     testWidgets('screenshot $name', (tester) async {
-      tester.view.physicalSize = size * dpr;
-      tester.view.devicePixelRatio = dpr;
-      tester.platformDispatcher.platformBrightnessTestValue = brightness;
-      addTearDown(tester.view.reset);
-      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
-
-      await tester.pumpWidget(const PomoApp());
-      await tester.pump(const Duration(milliseconds: 300));
-      await expectLater(
-        find.byType(PomoApp),
-        matchesGoldenFile('../docs/screenshots/$name.png'),
-      );
+      final services = await launch(tester, size, dpr, brightness);
+      await shoot(name);
+      await close(tester, services);
     });
   }
+
+  // The focus flow on a phone: running, good job, break.
+  testWidgets('screenshot phone flow', (tester) async {
+    final services = await launch(
+      tester,
+      const Size(384, 832),
+      3,
+      Brightness.light,
+    );
+    await tester.tap(find.text('Bắt đầu'));
+    await tester.pump();
+    await tester.pump(const Duration(minutes: 7, seconds: 12));
+    await tester.pump(const Duration(milliseconds: 400));
+    await shoot('phone-focus');
+
+    await tester.pump(const Duration(minutes: 18));
+    await tester.pump(const Duration(milliseconds: 400));
+    await shoot('phone-done');
+
+    await tester.tap(find.text('Nghỉ ngắn 5 phút'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 48));
+    await tester.pump(const Duration(milliseconds: 400));
+    await shoot('phone-break');
+    await close(tester, services);
+  });
+
+  testWidgets('screenshot phone tasks', (tester) async {
+    final services = await launch(
+      tester,
+      const Size(384, 832),
+      3,
+      Brightness.light,
+    );
+    await tester.tap(find.text('Học tập'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await shoot('phone-task-picker');
+
+    await tester.tap(find.text('Task mới'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.enterText(find.byType(EditableText).first, 'TOEIC Reading');
+    await tester.enterText(find.byKey(const ValueKey('split-total')), '30-40');
+    await tester.pump(const Duration(milliseconds: 400));
+    final chip = find.byKey(const ValueKey('split-2×20m'));
+    await tester.ensureVisible(chip);
+    await tester.pump();
+    await tester.tap(chip);
+    await tester.pump(const Duration(milliseconds: 400));
+    await shoot('phone-task-editor');
+    await close(tester, services);
+  });
 
   // 1024 x 1024 master for the launcher icons (see tool/make_icons.py).
   testWidgets('app icon master', (tester) async {

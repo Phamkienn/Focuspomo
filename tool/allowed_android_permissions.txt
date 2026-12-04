@@ -3,3 +3,13 @@
 #
 # Added by androidx.core for targetSdk 33+, protects the app's own receivers.
 io.github.phamkienn.pomo.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+#
+# Timer notifications (Phase 1): the countdown and the "time's up" alert.
+# Android 13+ asks the user before the first one is shown.
+android.permission.POST_NOTIFICATIONS
+#
+# The "time's up" alert fires on time even in battery saving. Granted at
+# install on Android 13+ for timer and alarm apps (USE_EXACT_ALARM); the
+# older permission covers Android 12 only (maxSdkVersion 32).
+android.permission.USE_EXACT_ALARM
+android.permission.SCHEDULE_EXACT_ALARM

@@ -2,6 +2,15 @@
     <!-- Phase 1 has NO internet permission on purpose (see SECURITY.md).
          CI fails if a release build asks for any permission that is not
          listed in tool/allowed_android_permissions.txt. -->
+
+    <!-- Timer notifications: the countdown and the "time's up" alert. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The alert must ring on time, even in battery saving (Doze). -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+
     <application
         android:label="Pomo"
         android:name="${applicationName}"
@@ -32,6 +41,11 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Shows the "time's up" notification when the timer's alarm fires.
+             Not exported: only this app's own alarm can reach it. -->
+        <receiver
+            android:name=".TimerDoneReceiver"
+            android:exported="false" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

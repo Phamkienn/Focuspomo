@@ -15,6 +15,9 @@ abstract final class PomoTokens {
   static const runningTop = Color(0xFFF9D6BD);
   static const runningMid = Color(0xFFF9E7D4);
   static const runningBottom = Color(0xFFF9EADC);
+  static const doneBg = Color(0xFFFFE8D2); // "Good job" screen
+  static const pillLight = Color(0xFFEFDAC4); // secondary pill ("+5 min")
+  static const pillBreak = Color(0xFFE8D8C9); // "Stop break"
 
   // Text (light): warm brown, never pure black
   static const textPrimary = Color(0xFF5E534A);
@@ -36,6 +39,13 @@ abstract final class PomoTokens {
   static const darkButtonPrimary = Color(0xFFF3ECE6);
   static const darkOnButtonPrimary = Color(0xFF2A2533);
   static const darkChip = Color(0xFF34313F);
+  static const darkRunningTop = Color(0xFF3B2F38);
+  static const darkRunningMid = Color(0xFF2E2733);
+  static const darkRunningBottom = Color(0xFF262230);
+  static const darkDoneBg = Color(0xFF33293A);
+  static const darkPill = Color(0xFF453F4F);
+  static const darkHoldTrack = Color(0xFF4A4552);
+  static const darkHoldFill = Color(0xFFE6DDE8);
 
   // Mascot (our own tomato character)
   static const tomato = Color(0xFFFF8F3D);

@@ -1,0 +1,85 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// What the user sees and hears when a focus cycle or break ends.
+abstract interface class TimerAlerts {
+  /// Asks for permission to show notifications (Android 13+, iOS).
+  Future<void> requestPermission();
+
+  /// A segment is running until [end]: show the countdown (Android) and
+  /// schedule the "time's up" notification, replacing any earlier one.
+  Future<void> schedule({
+    required DateTime end,
+    required String runningTitle,
+    required String runningText,
+    required String doneTitle,
+    required String doneBody,
+  });
+
+  /// Nothing is running: remove the countdown and the scheduled alert.
+  Future<void> cancel();
+
+  /// The segment ended while the app is open.
+  void ring();
+}
+
+/// Native notifications on Android and iOS (channel "pomo/notify", see
+/// MainActivity.kt / AppDelegate.swift). Windows has no background alert:
+/// the app plays the system sound when the timer ends.
+class PlatformTimerAlerts implements TimerAlerts {
+  const PlatformTimerAlerts();
+
+  static const _channel = MethodChannel('pomo/notify');
+
+  static bool get _native => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
+  @override
+  Future<void> requestPermission() async {
+    if (!_native) return;
+    await _call('requestPermission');
+  }
+
+  @override
+  Future<void> schedule({
+    required DateTime end,
+    required String runningTitle,
+    required String runningText,
+    required String doneTitle,
+    required String doneBody,
+  }) async {
+    if (!_native) return;
+    await _call('schedule', {
+      'endMs': end.millisecondsSinceEpoch,
+      'runningTitle': runningTitle,
+      'runningText': runningText,
+      'doneTitle': doneTitle,
+      'doneBody': doneBody,
+    });
+  }
+
+  @override
+  Future<void> cancel() async {
+    if (!_native) return;
+    await _call('cancel');
+  }
+
+  @override
+  void ring() {
+    HapticFeedback.heavyImpact();
+    // Mobile platforms ignore this; their notification makes the sound.
+    SystemSound.play(SystemSoundType.alert);
+  }
+
+  /// A failing notification must never break the timer.
+  static Future<void> _call(String method, [Object? arguments]) async {
+    try {
+      await _channel.invokeMethod<void>(method, arguments);
+    } on PlatformException catch (e) {
+      debugPrint('pomo/notify $method failed: ${e.message}');
+    } on MissingPluginException {
+      // Running somewhere without the native side (e.g. tests).
+    }
+  }
+}
