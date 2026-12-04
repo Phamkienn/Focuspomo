@@ -13,6 +13,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pomo/app.dart';
 import 'package:pomo/app_services.dart';
+import 'package:pomo/core/clock.dart';
+import 'package:pomo/domain/focus_session.dart';
+import 'package:pomo/domain/task.dart';
 import 'package:pomo/theme/tokens.dart';
 
 import '../test/support/test_app.dart';
@@ -36,6 +39,14 @@ Future<void> _loadFonts() async {
         'MaterialIcons',
       )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
     }
+  }
+}
+
+/// Frame by frame, so animations and the pile really run.
+Future<void> frames(WidgetTester tester, int ms) async {
+  await tester.pump();
+  for (var t = 0; t < ms; t += 50) {
+    await tester.pump(const Duration(milliseconds: 50));
   }
 }
 
@@ -135,6 +146,132 @@ void main() {
     await tester.tap(chip);
     await tester.pump(const Duration(milliseconds: 400));
     await shoot('phone-task-editor');
+    await close(tester, services);
+  });
+
+  // A week of made-up history on a fixed day (Friday 4 December 2026,
+  // 15:20), for the pile, the summary and the calendar.
+  Future<AppServices> launchWithHistory(
+    WidgetTester tester,
+    Size size,
+    double dpr,
+    Brightness brightness,
+  ) async {
+    tester.view.physicalSize = size * dpr;
+    tester.view.devicePixelRatio = dpr;
+    tester.platformDispatcher.platformBrightnessTestValue = brightness;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    final services = await TestDevice().open(
+      clock: FakeClock(DateTime(2026, 12, 4, 15, 20)),
+    );
+    final study = services.tasks.tasks[0];
+    final read = services.tasks.tasks[1];
+    final english = services.tasks.create(
+      const PomoTask(id: '', name: 'Tiếng Anh', colorValue: 0xFFE98D42),
+    );
+    final code = services.tasks.create(
+      const PomoTask(id: '', name: 'Lập trình', colorValue: 0xFFE8BD4D),
+    );
+    var n = 0;
+    void add(
+      PomoTask t,
+      int day,
+      int h,
+      int m,
+      int minutes, [
+      bool stop = false,
+    ]) {
+      final start = DateTime(2026, 12, 4 + day, h, m);
+      services.sessions.add(
+        FocusSession(
+          id: 's${n++}',
+          taskId: t.id,
+          taskName: t.name,
+          taskColor: t.colorValue,
+          start: start.toUtc(),
+          end: start.add(Duration(minutes: minutes)).toUtc(),
+          plannedSeconds: minutes * 60,
+          focusedSeconds: minutes * 60,
+          result: stop ? SessionResult.stopped : SessionResult.completed,
+          cycle: 1,
+          totalCycles: 4,
+          device: 'test',
+        ),
+      );
+    }
+
+    add(study, 0, 8, 30, 25);
+    add(study, 0, 9, 0, 25);
+    add(study, 0, 9, 30, 25);
+    add(read, 0, 10, 15, 15);
+    add(english, 0, 11, 0, 50);
+    add(code, 0, 13, 30, 25, true);
+    add(code, 0, 14, 0, 55);
+    for (var d = 1; d <= 4; d++) {
+      add(study, -d, 7 + d, 0, 25);
+      add(study, -d, 8 + d, 30, 45);
+      add(read, -d, 12, 10 * d, 15);
+      add(english, -d, 14 + d % 2, 0, 30 + 5 * d, d == 2);
+      add(code, -d, 16, 0, 60);
+    }
+    await tester.pumpWidget(PomoApp(services: services));
+    await frames(tester, 6000); // the pile settles
+    return services;
+  }
+
+  testWidgets('screenshot phone screens with history', (tester) async {
+    final services = await launchWithHistory(
+      tester,
+      const Size(384, 832),
+      3,
+      Brightness.light,
+    );
+    await shoot('phone-pile');
+
+    await tester.tap(find.byTooltip('Thống kê'));
+    await frames(tester, 1600);
+    await shoot('phone-summary');
+    await tester.tap(find.byTooltip('Đóng thống kê'));
+    await frames(tester, 800);
+
+    await tester.tap(find.byTooltip('Lịch'));
+    await frames(tester, 1200);
+    await shoot('phone-calendar');
+    await tester.tap(find.bySemanticsLabel(RegExp('^Tiếng Anh, 11:00')));
+    await frames(tester, 800);
+    await shoot('phone-session-edit');
+    await close(tester, services);
+  });
+
+  testWidgets('screenshot phone settings', (tester) async {
+    final services = await launch(
+      tester,
+      const Size(384, 832),
+      3,
+      Brightness.light,
+    );
+    await tester.tap(find.byTooltip('Cài đặt'));
+    await frames(tester, 800);
+    await shoot('phone-settings');
+    await close(tester, services);
+  });
+
+  testWidgets('screenshot ipad calendar and summary', (tester) async {
+    final services = await launchWithHistory(
+      tester,
+      const Size(1180, 820),
+      2,
+      Brightness.light,
+    );
+    await tester.tap(find.byTooltip('Lịch'));
+    await frames(tester, 1200);
+    await shoot('ipad-calendar');
+    await tester.tap(find.byTooltip('Về đồng hồ'));
+    await frames(tester, 800);
+    await tester.tap(find.byTooltip('Thống kê'));
+    await frames(tester, 1600);
+    await shoot('ipad-summary');
     await close(tester, services);
   });
 

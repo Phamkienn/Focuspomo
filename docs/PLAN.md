@@ -229,7 +229,7 @@ Vd buổi W1 · Part 5+6, nếu chọn 1×20m + 1×15m + 2×20m: 4 cycle, 75 ph�
 | Phase | Nội dung | Xong khi |
 |---|---|---|
 | **0. Chuẩn bị** | Repo private (SHA-1) + quy tắc bảo mật (gitleaks, .gitignore, 2FA). Cài Flutter, dựng khung app cho Samsung + iPad + Windows. CI build APK, bản Windows và `.ipa`. ~~Trang hướng dẫn Notion~~ ✅ đã tạo | Cài được app (chưa có tính năng) lên cả 3 máy |
-| **1. Lõi offline** | Timer, task/tag, chuỗi cycle + chấm tiến độ, hold-to-stop, tạm dừng do làm phiền, màn Good Job/nghỉ, **đống cà chua vật lý** (art tự vẽ), thống kê, lịch timeline, thêm/sửa phiên, thông báo đang chạy, điều hướng vuốt 4 hướng. **Không quyền Internet**. Chia 3 bước: **1a** ✅ bộ đếm giờ, task + cycle, gợi ý chia cycle, giữ để dừng, Good Job/nghỉ/+5 phút, thông báo, database mã hoá, "Hôm nay" · **1b** thống kê, lịch, thêm/sửa phiên, cài đặt, vuốt 4 hướng · **1c** đống cà chua vật lý, tạm dừng do làm phiền | Dùng hằng ngày được, không cần mạng |
+| **1. Lõi offline** | Timer, task/tag, chuỗi cycle + chấm tiến độ, hold-to-stop, tạm dừng do làm phiền, màn Good Job/nghỉ, **đống cà chua vật lý** (art tự vẽ), thống kê, lịch timeline, thêm/sửa phiên, thông báo đang chạy, điều hướng vuốt 4 hướng. **Không quyền Internet**. Chia 3 bước: **1a** ✅ bộ đếm giờ, task + cycle, gợi ý chia cycle, giữ để dừng, Good Job/nghỉ/+5 phút, thông báo, database mã hoá · **1b** ✅ đống cà chua vật lý (trọng lực, nghiêng máy, chạm để đẩy), chuyển động đồng hồ, thống kê, lịch, thêm/sửa/xoá phiên, cài đặt, vuốt 4 hướng · **1c** tạm dừng do làm phiền | Dùng hằng ngày được, không cần mạng |
 | **2. App Blocker** | Samsung trước, rồi Windows (iPad để sau, xem mục 3). Danh sách chặn theo task, màn chặn, chế độ nghiêm ngặt, danh sách luôn cho phép, hướng dẫn cấp quyền | Mở TikTok trên Samsung hoặc game trên Windows trong phiên học → bị chặn ngay |
 | **3. Notion Schedule** | Kết nối token, kiểm tra quyền + cấu trúc, màn Hôm nay, gợi ý chia cycle, chạy cả buổi, ghi ngược (tick, Status, phút) | Học xong buổi → Notion tự Done |
 | **4. Nhiều thiết bị** | Focus Log trên Notion, cà chua + thống kê giống nhau trên cả 3 máy | Học trên Samsung, mở iPad/Windows thấy ngay |
@@ -242,5 +242,6 @@ Vd buổi W1 · Part 5+6, nếu chọn 1×20m + 1×15m + 2×20m: 4 cycle, 75 ph�
 2. ✅ Khung Phase 0: app Flutter (Samsung + iPad + Windows), icon và nhân vật cà chua tự vẽ, CI (quét secret, test, build APK/Windows/iPad),
    kiểm tra tự động "không có quyền Internet". Xem `README.md` và `SECURITY.md`.
 3. ✅ GitHub đã kết nối, code đã lên repo.
-4. **Khoá ký Android:** chạy workflow **Create Android release key** một lần, trước khi dùng hằng ngày, để bản mới cài đè được bản cũ (các bước ở mục "Khoá ký Android" trong `SECURITY.md`).
+4. ✅ Khoá ký Android đã tạo (workflow **Create Android release key**); từ v0.2.0 bản mới cài đè được bản cũ, dữ liệu giữ nguyên.
+6. ✅ Phase 1b (v0.3.0). Tiếp theo: Phase 1c, tạm dừng do làm phiền.
 5. **iPad cách A hay B:** chỉ cần quyết trước lần build iPad đầu tiên.

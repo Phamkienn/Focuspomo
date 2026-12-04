@@ -219,10 +219,23 @@ The animations are the same as in the recording. These screens fill in the runni
 (the new tomato joins the pile on the idle screen).
 
 ### Still not seen
-1. The tomato **drop into the pile** after completion and the pile reacting to **tilt / press-and-hold**.
-   We'll design that physics ourselves.
+1. ~~The tomato **drop into the pile**~~: seen in the later clips (section 4d). Tilt and press-and-hold
+   were never recorded, so that physics is our own design.
 2. The abandoned (sad tomato) result screen, if there is one.
 3. Phone (portrait) layouts. We'll adapt the iPad layouts.
+
+## 4d. Two short recordings (iPad portrait, dark mode, about 21 s each) and what we built
+
+The first clip shows Start, stopping and changing the duration. The second shows the countdown, the
+"good job" screen and a tomato dropping into the pile. Our version (v0.3.0) keeps the ideas and draws its own art:
+
+| Moment | What we do |
+|---|---|
+| **Start** | The digits glide down to the vertical center while the task name, cycle dots and button fade out. The pile slides down off screen, so a running focus shows only the time. |
+| **Countdown** | Plain digits that change in place. Jumps (another task, the end of a break) **roll** digit by digit, left to right, up for a bigger value and down for a smaller one, in 0.36 s. |
+| **Done** | A "Làm tốt lắm!" card with our tomato cheering among confetti, then the break buttons. Back on the idle screen the pile rises into view and the new tomato **drops in** after about 0.8 s, once the pile has settled. |
+| **Pile** | Our own 2D physics: tomatoes of the week (yellow and worried when stopped early) fall, bump and come to rest, tilt with the device (Samsung, iPad), and can be poked with a finger. A tomato's size grows with the session's length. The pile sleeps (no CPU) when nothing moves. |
+| **Navigation** | Timer in the middle: Summary below (swipe up), Calendar right (swipe left), Settings left (swipe right). Disabled while a focus runs. |
 
 ## 5. Pain points from real reviews → ideas for our version
 
