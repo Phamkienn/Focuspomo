@@ -9,7 +9,7 @@ Tài liệu đi kèm: [`design/DESIGN_REFERENCE.md`](design/DESIGN_REFERENCE.md)
 | Ý của bạn | Ý kiến của mình | Cách làm |
 |---|---|---|
 | 1. Sync với timetable Notion | ✅ Nên làm. Database **Schedule** của bạn đã có cấu trúc rất hợp | App đọc thẳng các block `(15–20 min)` trong từng trang. Chỉ database được "Connect" mới đọc được, có kiểm tra cấu trúc và xem trước trước khi ghi |
-| 2. Chỉ cài qua repo private, có login + sync, không rò rỉ | ✅ Đúng hướng (local-first). Không tự làm hệ thống login/server | **Notion là cloud duy nhất**. Mỗi thiết bị một token Notion riêng, quyền tối thiểu, lưu trong kho khoá của hệ điều hành. Phase 1 app không có quyền Internet |
+| 2. Chỉ cài qua repo private, có login + sync, không rò rỉ | ✅ Đúng hướng (local-first). Không tự làm hệ thống login/server | **Notion là cloud duy nhất**. Mỗi thiết bị một token Notion riêng, quyền tối thiểu, lưu trong kho khoá của hệ điều hành. Phase 0–2 app không có quyền Internet; từ Phase 3 chỉ mở đúng một cửa tới `api.notion.com` |
 | 3. App Blocker + task có số cycle + gợi ý chia cycle | ✅ Làm được (blocker: Samsung + Windows; iPad để sau) | Chặn app theo từng task, có chế độ nghiêm ngặt. Gợi ý 2–3 cách chia cycle, đánh dấu ⭐ cách hợp nhất và học dần từ lựa chọn của bạn |
 
 **Đã chốt (04/12):** dùng trên **Samsung + iPad + Windows** → viết bằng **Flutter** (một code cho cả 3) ·
@@ -93,6 +93,10 @@ Tài liệu đi kèm: [`design/DESIGN_REFERENCE.md`](design/DESIGN_REFERENCE.md)
   Không có mật khẩu app để bị đoán hay lộ, và không có server của mình để bị tấn công.
 - **Sync giữa máy:** lịch + trạng thái đi qua Schedule. Lịch sử phiên tập trung (để cà chua và thống kê giống nhau trên mọi máy)
   ghi vào database **Focus Log** riêng (Phase 4).
+- **Khi nào app có Internet:** Phase 0–2 không cần mạng nên app không có quyền Internet. Phase 3 mới bật, và chỉ cho `api.notion.com` qua HTTPS:
+  code có danh sách địa chỉ được phép, CI kiểm tra code không gọi địa chỉ nào khác, không có SDK bên thứ ba.
+  Android chỉ cho quyền Internet kiểu bật/tắt, nên phần giới hạn theo địa chỉ nằm trong code (code ở repo của bạn, kiểm tra được).
+  Mất mạng vẫn dùng bình thường: phiên lưu trên máy, có mạng lại thì tự gửi lên Notion.
 - **Vì sao không dùng nút "Login with Notion" (OAuth):** OAuth của Notion cần một *client secret*. Secret này không được nằm trong app,
   nên phải dựng thêm server giữ nó, tức là thêm một chỗ có thể bị tấn công. Token internal đơn giản và an toàn hơn cho app 1 người dùng.
 - **Giới hạn:** Notion cho khoảng 3 request/giây, dư cho 1 người. Sync không tức thì (khi mở app, kéo để làm mới, hoặc 15 phút/lần).
@@ -103,7 +107,7 @@ Tài liệu đi kèm: [`design/DESIGN_REFERENCE.md`](design/DESIGN_REFERENCE.md)
 |---|---|---|
 | 1 | **Không có secret trong code, repo hay file cài đặt** | Token nhập trong app, lưu trong kho khoá của hệ điều hành (Android Keystore / iPad Keychain / Windows Credential Manager) |
 | 2 | Integration Notion **quyền tối thiểu** | Read + Update content. Insert chỉ khi có Focus Log. **Không** đọc thông tin user. Chỉ Connect đúng Schedule (+ Focus Log) |
-| 3 | **Phase 1 không có quyền Internet** | Về kỹ thuật app không thể gửi dữ liệu ra ngoài |
+| 3 | **Phase 0–2 không có quyền Internet** | Về kỹ thuật app không thể gửi dữ liệu ra ngoài. Từ Phase 3 chỉ được gọi `api.notion.com` (mục 2.2) |
 | 4 | Khi có mạng: **chỉ HTTPS tới `api.notion.com`** | Chặn mọi host khác ngay trong code, tắt kết nối không mã hoá, không WebView |
 | 5 | **Mã hoá dữ liệu trên máy** | SQLCipher, khoá nằm trong kho khoá của hệ điều hành. Tắt auto-backup. Tuỳ chọn khoá app bằng vân tay/Face ID/PIN |
 | 6 | App Blocker **không đọc nội dung màn hình** | Samsung: Accessibility chỉ nhận tên app đang mở (`canRetrieveWindowContent=false`). Windows: chỉ đọc tên `.exe` và tiêu đề cửa sổ. Không gửi gì ra mạng |
@@ -237,6 +241,6 @@ Vd buổi W1 · Part 5+6, nếu chọn 1×20m + 1×15m + 2×20m: 4 cycle, 75 ph�
 1. ✅ Repo private SHA-1: `Phamkienn/Focuspomo`.
 2. ✅ Khung Phase 0: app Flutter (Samsung + iPad + Windows), icon và nhân vật cà chua tự vẽ, CI (quét secret, test, build APK/Windows/iPad),
    kiểm tra tự động "không có quyền Internet". Xem `README.md` và `SECURITY.md`.
-3. **Bạn:** kết nối GitHub cho Claude để mình đẩy code lên repo (claude.ai/connect-github, rồi cài Claude GitHub App cho repo `Focuspomo`).
+3. ✅ GitHub đã kết nối, code đã lên repo.
 4. **Khoá ký Android:** tạo trước Phase 1 để bản mới cài đè được bản cũ (mục "Khoá ký Android" trong `SECURITY.md`).
 5. **iPad cách A hay B:** chỉ cần quyết trước lần build iPad đầu tiên.

@@ -6,9 +6,13 @@
 2. **Không bao giờ commit secret:** token Notion, mật khẩu, khoá ký (`.jks`), file `.env`.
    `.gitignore` đã chặn sẵn các loại file này. **gitleaks** quét toàn bộ lịch sử git mỗi lần push (CI),
    và trước mỗi commit nếu bật hook (`git config core.hooksPath .githooks`).
-3. **Phase 1 không có quyền Internet.** CI đọc bản APK: nếu app xin quyền nào ngoài danh sách
+3. **Phase 0–2 không có quyền Internet** (khung app, lõi offline, App Blocker không cần mạng).
+   CI đọc bản APK: nếu app xin quyền nào ngoài danh sách
    [`tool/allowed_android_permissions.txt`](tool/allowed_android_permissions.txt) thì build báo lỗi.
    Thêm một dòng vào danh sách đó là một quyết định bảo mật, phải ghi lý do trong commit.
+   **Từ Phase 3** (sync với Notion) mới thêm quyền Internet, và chỉ dùng cho **api.notion.com** qua HTTPS:
+   code có danh sách địa chỉ được phép (gọi địa chỉ khác là bị chặn) và CI kiểm tra không có địa chỉ mạng nào khác trong code.
+   Android chỉ có quyền Internet kiểu bật/tắt, không giới hạn được theo địa chỉ, nên lớp giới hạn này nằm trong code của repo.
 4. **Không SDK bên thứ ba** (analytics, quảng cáo, báo lỗi). App không gửi dữ liệu đi đâu.
    Analytics của Flutter cũng tắt khi build.
 5. **Dữ liệu trên máy** (từ Phase 1): SQLite mã hoá, khoá giải mã nằm trong kho khoá của hệ điều hành
