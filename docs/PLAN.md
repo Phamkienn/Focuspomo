@@ -242,5 +242,5 @@ Vd buổi W1 · Part 5+6, nếu chọn 1×20m + 1×15m + 2×20m: 4 cycle, 75 ph�
 2. ✅ Khung Phase 0: app Flutter (Samsung + iPad + Windows), icon và nhân vật cà chua tự vẽ, CI (quét secret, test, build APK/Windows/iPad),
    kiểm tra tự động "không có quyền Internet". Xem `README.md` và `SECURITY.md`.
 3. ✅ GitHub đã kết nối, code đã lên repo.
-4. **Khoá ký Android:** tạo trước Phase 1 để bản mới cài đè được bản cũ (mục "Khoá ký Android" trong `SECURITY.md`).
+4. **Khoá ký Android:** chạy workflow **Create Android release key** một lần, trước khi dùng hằng ngày, để bản mới cài đè được bản cũ (các bước ở mục "Khoá ký Android" trong `SECURITY.md`).
 5. **iPad cách A hay B:** chỉ cần quyết trước lần build iPad đầu tiên.

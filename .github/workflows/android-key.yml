@@ -1,0 +1,136 @@
+name: Create Android release key
+
+# Run ONCE, by hand (Actions → Create Android release key → Run workflow).
+#
+# Creates the release key on a fresh GitHub runner, stores it in the four
+# ANDROID_* secrets that "Build Android" signs with, and uploads an encrypted
+# backup (7-Zip, AES-256) for you to keep offline. The key never appears in a
+# log, in the repository or in chat.
+#
+# Before running, add two temporary repository secrets (SECURITY.md has the
+# steps in Vietnamese):
+#   KEY_SETUP_TOKEN        fine-grained token: this repository only,
+#                          "Secrets: Read and write", 1-day expiry
+#   KEY_BACKUP_PASSPHRASE  a long passphrase from your password manager;
+#                          it opens the backup
+# Afterwards delete KEY_SETUP_TOKEN and the token itself.
+#
+# Refuses to run when a key already exists: a new key would stop every
+# future APK from updating the installed app.
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  create:
+    name: Create key
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check before creating anything
+        env:
+          HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          SETUP_TOKEN: ${{ secrets.KEY_SETUP_TOKEN }}
+          PASSPHRASE: ${{ secrets.KEY_BACKUP_PASSPHRASE }}
+        run: |
+          if [ "$HAS_KEY" = "true" ]; then
+            echo "::error title=A release key already exists::ANDROID_KEYSTORE_BASE64 is set. A new key would stop updates over the installed app. To really start over, delete the four ANDROID_* secrets first."
+            exit 1
+          fi
+          if [ -z "$SETUP_TOKEN" ]; then
+            echo "::error title=KEY_SETUP_TOKEN is missing::Add a fine-grained token (this repository only, Secrets: Read and write) as the KEY_SETUP_TOKEN secret."
+            exit 1
+          fi
+          if [ "${#PASSPHRASE}" -lt 12 ]; then
+            echo "::error title=KEY_BACKUP_PASSPHRASE is missing or short::Use a passphrase of at least 12 characters and keep it in your password manager."
+            exit 1
+          fi
+          # Letters with accents can be encoded differently by 7-Zip on Linux
+          # and on Windows, and then the backup would not open.
+          if printf '%s' "$PASSPHRASE" | LC_ALL=C grep -q '[^ -~]'; then
+            echo "::error title=KEY_BACKUP_PASSPHRASE has accents or special letters::Use only plain letters without accents, digits and symbols."
+            exit 1
+          fi
+
+      - name: Create the key
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/key"
+          mkdir -p "$dir"
+          KEY_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$KEY_PASSWORD"
+          export KEY_PASSWORD
+          keytool -genkeypair -noprompt \
+            -keystore "$dir/release.jks" -storetype PKCS12 \
+            -storepass:env KEY_PASSWORD -keypass:env KEY_PASSWORD \
+            -alias pomo -keyalg RSA -keysize 4096 -validity 36500 \
+            -dname "CN=Pomo, O=Private"
+          printf '%s' "$KEY_PASSWORD" > "$dir/password.txt"
+          keytool -list -v -keystore "$dir/release.jks" -storepass:env KEY_PASSWORD |
+            sed -n 's/^[[:space:]]*SHA256: //p' | head -1 > "$dir/sha256.txt"
+          test -s "$dir/sha256.txt"
+
+      - name: Save it as repository secrets
+        env:
+          GH_TOKEN: ${{ secrets.KEY_SETUP_TOKEN }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/key"
+          base64 -w0 "$dir/release.jks" |
+            gh secret set ANDROID_KEYSTORE_BASE64 --repo "$GITHUB_REPOSITORY"
+          gh secret set ANDROID_KEYSTORE_PASSWORD --repo "$GITHUB_REPOSITORY" < "$dir/password.txt"
+          gh secret set ANDROID_KEY_PASSWORD --repo "$GITHUB_REPOSITORY" < "$dir/password.txt"
+          printf 'pomo' | gh secret set ANDROID_KEY_ALIAS --repo "$GITHUB_REPOSITORY"
+
+      - name: Encrypt a backup for you
+        env:
+          PASSPHRASE: ${{ secrets.KEY_BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/key"
+          if ! command -v 7z >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq 7zip || sudo apt-get install -y -qq p7zip-full
+          fi
+          mkdir -p "$RUNNER_TEMP/backup"
+          {
+            echo "Pomo: Android release key, created $(date -u +%F)"
+            echo
+            echo "Key alias:               pomo"
+            echo "Store and key password:  $(cat "$dir/password.txt")"
+            echo "Certificate SHA-256:     $(cat "$dir/sha256.txt")"
+            echo
+            echo "To restore, set these repository secrets:"
+            echo "  ANDROID_KEYSTORE_BASE64    base64 of release.jks"
+            echo "  ANDROID_KEYSTORE_PASSWORD  the password above"
+            echo "  ANDROID_KEY_PASSWORD       the password above"
+            echo "  ANDROID_KEY_ALIAS          pomo"
+          } > "$dir/README.txt"
+          7z a -t7z -mhe=on -p"$PASSPHRASE" \
+            "$RUNNER_TEMP/backup/pomo-android-key-backup.7z" \
+            "$dir/release.jks" "$dir/README.txt" > /dev/null
+          7z t -p"$PASSPHRASE" "$RUNNER_TEMP/backup/pomo-android-key-backup.7z" > /dev/null
+          {
+            echo "## Android release key created"
+            echo
+            echo "Certificate SHA-256: \`$(cat "$dir/sha256.txt")\`"
+            echo
+            echo "1. Download the **android-key-backup** artifact below and keep it offline (USB or your drive). It opens with 7-Zip and your KEY_BACKUP_PASSPHRASE."
+            echo "2. Delete the KEY_SETUP_TOKEN secret and the token itself."
+            echo "3. Run **Release** again. On the phone, uninstall the old app once, then install the new APK. Later updates install over it and keep your data."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-key-backup
+          path: ${{ runner.temp }}/backup/pomo-android-key-backup.7z
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Remove the key from the runner
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/key" "$RUNNER_TEMP/backup"

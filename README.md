@@ -61,6 +61,7 @@ Biết máy đang cài bản nào: dòng chữ nhỏ cuối màn hình, ví dụ
 | **CI** | Mỗi lần push | Quét secret, kiểm tra code, test, build APK (mở lần chạy → mục *Artifacts*) |
 | **Release** | Bấm tay: tab **Actions** → **Release** → **Run workflow** → gõ phiên bản, ví dụ `v0.1.0` | APK + bản Windows → mục **Releases** |
 | **Build iPad** | Bấm tay | File `.ipa` (máy macOS tốn quota gấp ~10 lần nên không chạy tự động) |
+| **Create Android release key** | Bấm tay, **chỉ một lần** (các bước ở [SECURITY.md](SECURITY.md)) | Tạo khoá ký Android, lưu vào secret, kèm bản sao lưu mã hoá cho bạn giữ |
 
 ## Cấu trúc
 

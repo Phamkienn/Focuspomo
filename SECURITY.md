@@ -35,20 +35,69 @@
    - Dependabot mở PR cập nhật hằng tuần.
 8. **Quyền của CI tối thiểu:** mặc định `permissions: {}`. Chỉ bước đăng bản release có quyền ghi.
 
-## Khoá ký Android (làm trước Phase 1)
+## Khoá ký Android (làm một lần, trước khi dùng hằng ngày)
 
 - Android chỉ cho cài bản mới đè lên bản cũ khi **cùng khoá ký**. Mất khoá thì phải gỡ app, mất dữ liệu chưa sync.
-- Khoá được giữ ở 2 nơi: **GitHub Secrets** (mã hoá, CI dùng để ký) và **một bản backup offline của bạn**
-  (USB hoặc trình quản lý mật khẩu). Không gửi khoá qua chat hay email.
+- Khoá được giữ ở 2 nơi: **GitHub Secrets** (mã hoá, CI dùng để ký) và **một bản sao lưu offline của bạn**
+  (file `.7z` mã hoá, cất trên USB hoặc ổ riêng). Không gửi khoá qua chat hay email.
 - CI đọc 4 secret: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
   Chưa có secret thì CI vẫn build, nhưng ký bằng khoá tạm (có cảnh báo trong lần chạy).
+
+### Tạo khoá (khoảng 10 phút, không cần cài gì lên máy)
+
+Workflow **Create Android release key** tạo khoá trên máy ảo của GitHub rồi tự lưu vào 4 secret.
+Khoá không hiện trong log, không vào repo, không đi qua chat.
+
+1. **Tạo token tạm** để workflow ghi được secret:
+   GitHub → ảnh đại diện → **Settings** → **Developer settings** → **Personal access tokens** →
+   **Fine-grained tokens** → **Generate new token**.
+   - Token name: `pomo-key-setup`
+   - Expiration: **7 days** (hoặc Custom → ngày mai). Xong bước 5 bạn xoá token luôn.
+   - Repository access: **Only select repositories** → `Focuspomo`
+   - Permissions (quyền của repository): thêm **Secrets** → **Read and write**. Không cần quyền nào khác.
+   - **Generate token** → copy token (GitHub chỉ hiện một lần).
+2. **Thêm 2 secret tạm:** repo `Focuspomo` → **Settings** → **Secrets and variables** → **Actions** →
+   **New repository secret**:
+   - `KEY_SETUP_TOKEN`: dán token vừa copy.
+   - `KEY_BACKUP_PASSPHRASE`: một passphrase dài, ít nhất 12 ký tự (ví dụ 4–5 từ ngẫu nhiên),
+     chỉ dùng chữ **không dấu**, số và ký hiệu.
+     **Lưu nó vào trình quản lý mật khẩu trước khi dán.** Đây là chìa duy nhất mở bản sao lưu khoá.
+3. **Chạy workflow:** tab **Actions** → **Create Android release key** → **Run workflow** → **Run workflow**.
+   Đợi dấu ✓ xanh (khoảng 1–2 phút). Nếu khoá đã có thì workflow tự dừng, nên lỡ bấm thêm lần nữa
+   cũng không ghi đè khoá cũ.
+4. **Tải bản sao lưu:** mở lần chạy vừa xong → cuối trang, mục **Artifacts** → **android-key-backup**.
+   File tải về là `.zip`, bên trong có `pomo-android-key-backup.7z`.
+   - Mở thử bằng [7-Zip](https://www.7-zip.org) với passphrase ở bước 2, để chắc chắn mở được.
+   - Cất file `.7z` vào USB hoặc ổ riêng, không để trên máy dùng chung.
+   - GitHub tự xoá artifact sau 3 ngày, nên tải trong hôm đó.
+   - Không mở được? Khi **chưa cài** APK nào ký bằng khoá này, cứ xoá 4 secret `ANDROID_*` rồi làm lại từ bước 3.
+5. **Dọn dẹp:**
+   - Xoá 2 secret `KEY_SETUP_TOKEN` và `KEY_BACKUP_PASSPHRASE` (Settings → Secrets and variables → Actions →
+     biểu tượng thùng rác). Chỉ giữ lại 4 secret `ANDROID_*`.
+   - Xoá token `pomo-key-setup` (Developer settings → Fine-grained tokens → **Delete**).
+6. **Phát hành bản ký bằng khoá mới:** Actions → **Release** → **Run workflow** → gõ phiên bản, ví dụ `v0.2.0`.
+   Trên Samsung: gỡ bản cũ **một lần**, rồi cài APK mới. Từ đó các bản sau cài đè lên và giữ nguyên dữ liệu.
+
+### Khôi phục khoá (lỡ xoá secret, hoặc chuyển repo)
+
+Giải nén `pomo-android-key-backup.7z` bằng passphrase. File `README.txt` bên trong ghi mật khẩu khoá.
+Tạo lại 4 secret:
+
+| Secret | Giá trị |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | Nội dung base64 của `release.jks`. Trên Windows, mở PowerShell trong thư mục đó và chạy `[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path .\release.jks).Path)) \| Set-Clipboard`, rồi dán. |
+| `ANDROID_KEYSTORE_PASSWORD` | Mật khẩu trong `README.txt` |
+| `ANDROID_KEY_PASSWORD` | Mật khẩu trong `README.txt` (giống dòng trên) |
+| `ANDROID_KEY_ALIAS` | `pomo` |
+
+Xong thì xoá thư mục vừa giải nén và lịch sử clipboard (**Win + V** → **Clear all**).
 
 ## Nếu lộ secret
 
 | Bị lộ | Làm ngay |
 |---|---|
 | Token Notion | Vào trang quản lý integration của Notion (`notion.so/profile/integrations`) → chọn integration của máy đó → tạo lại secret hoặc xoá integration |
-| Khoá ký Android | Tạo khoá mới, cập nhật 4 secret, gỡ app cũ rồi cài bản mới |
+| Khoá ký Android | Xoá 4 secret `ANDROID_*`, làm lại mục "Tạo khoá" ở trên, gỡ app cũ rồi cài bản mới |
 | Tài khoản GitHub | Đổi mật khẩu, xem lại Settings → Sessions, gỡ token và app lạ |
 
 Lỡ commit secret thì **coi như đã lộ**: thu hồi và tạo lại secret trước, sau đó mới xoá khỏi lịch sử git.
