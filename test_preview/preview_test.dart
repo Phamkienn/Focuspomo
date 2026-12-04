@@ -12,7 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pomo/app.dart';
-import 'package:pomo/features/home/tomato_mascot.dart';
+import 'package:pomo/features/timer/tomato_mascot.dart';
 import 'package:pomo/theme/tokens.dart';
 
 Future<void> _loadFonts() async {

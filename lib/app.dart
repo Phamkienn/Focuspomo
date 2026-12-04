@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'features/home/home_screen.dart';
+import 'features/timer/timer_screen.dart';
 import 'theme/pomo_theme.dart';
 
 class PomoApp extends StatelessWidget {

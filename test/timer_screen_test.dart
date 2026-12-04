@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pomo/app.dart';
-import 'package:pomo/features/home/tomato_mascot.dart';
+import 'package:pomo/features/timer/tomato_mascot.dart';
 
 void main() {
   Future<void> pumpAt(WidgetTester tester, Size logical, double dpr) async {
