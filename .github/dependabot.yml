@@ -14,7 +14,5 @@ updates:
     schedule:
       interval: weekly
 
-  - package-ecosystem: gradle
-    directory: /android
-    schedule:
-      interval: monthly
+# No "gradle" entry on purpose: the Android Gradle Plugin, Kotlin and Gradle
+# versions must match the Flutter version, so they move when Flutter is upgraded.
