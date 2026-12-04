@@ -24,6 +24,7 @@ class AppServices {
     required this.sessions,
     required this.tasks,
     required this.timer,
+    required this.device,
   });
 
   /// Wires up the app on an open database (also used by tests).
@@ -38,6 +39,7 @@ class AppServices {
     final sessions = SessionRepository(db, clock);
     final kv = KvStore(db);
     final settings = SettingsController(kv);
+    device ??= Platform.operatingSystem;
     final timer = TimerController(
       db: db,
       tasks: tasks,
@@ -45,7 +47,7 @@ class AppServices {
       kv: kv,
       alerts: SettingsAwareAlerts(alerts, settings),
       clock: clock,
-      device: device ?? Platform.operatingSystem,
+      device: device,
     );
     return AppServices._(
       db: db,
@@ -55,6 +57,7 @@ class AppServices {
       sessions: sessions,
       tasks: tasks,
       timer: timer,
+      device: device,
     );
   }
 
@@ -65,6 +68,9 @@ class AppServices {
   final SessionRepository sessions;
   final TasksController tasks;
   final TimerController timer;
+
+  /// android / ios / windows: stored with each session.
+  final String device;
 
   /// Where the data file lives on this device.
   static Future<Directory> dataDirectory() => getApplicationSupportDirectory();

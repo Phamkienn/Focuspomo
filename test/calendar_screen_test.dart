@@ -1,0 +1,243 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pomo/app.dart';
+import 'package:pomo/app_services.dart';
+import 'package:pomo/core/clock.dart';
+import 'package:pomo/domain/focus_session.dart';
+import 'package:pomo/features/calendar/calendar_screen.dart';
+import 'package:pomo/features/calendar/session_sheet.dart';
+
+import 'support/test_app.dart';
+
+/// Frame by frame, so sheets and pages really move.
+Future<void> frames(WidgetTester tester, [int ms = 700]) async {
+  await tester.pump();
+  for (var t = 0; t < ms; t += 50) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+void main() {
+  late TestDevice device;
+  AppServices? services;
+  // Friday, 4 December 2026, 10:02.
+  final now = DateTime(2026, 12, 4, 10, 2);
+
+  setUp(() => device = TestDevice());
+
+  Future<AppServices> launch(
+    WidgetTester tester, {
+    Size size = const Size(360, 780),
+  }) async {
+    tester.view.physicalSize = size * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final opened = services = await device.open(clock: FakeClock(now));
+    await tester.pumpWidget(PomoApp(services: opened));
+    await frames(tester, 400);
+    return opened;
+  }
+
+  Future<void> openCalendar(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('Lịch'));
+    await frames(tester);
+    expect(find.byType(CalendarScreen), findsOneWidget);
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    services?.dispose();
+    services = null;
+  }
+
+  void addSession(AppServices app, String id, DateTime start, int minutes) {
+    final task = app.tasks.first;
+    app.sessions.add(
+      FocusSession(
+        id: id,
+        taskId: task.id,
+        taskName: task.name,
+        taskColor: task.colorValue,
+        start: start.toUtc(),
+        end: start.add(Duration(minutes: minutes)).toUtc(),
+        plannedSeconds: minutes * 60,
+        focusedSeconds: minutes * 60,
+        result: SessionResult.completed,
+        cycle: 1,
+        totalCycles: 4,
+        device: 'test',
+      ),
+    );
+    app.timer.sessionsVersion.value++;
+  }
+
+  List<FocusSession> today(AppServices app) => app.sessions.between(
+    DateTime(2026, 12, 4).toUtc(),
+    DateTime(2026, 12, 5).toUtc(),
+  );
+
+  testWidgets('a swipe left from the timer opens today; back returns', (
+    tester,
+  ) async {
+    await launch(tester);
+    await tester.fling(find.text('25:00'), const Offset(-300, 0), 1500);
+    await frames(tester);
+    expect(find.text('Tuần 49 · 30/11 – 6/12'), findsOneWidget);
+    expect(find.text('Chưa có phiên nào trong ngày này'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Về đồng hồ'));
+    await frames(tester);
+    expect(find.byType(CalendarScreen), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('sessions show as blocks; tap one to edit it', (tester) async {
+    final app = await launch(tester);
+    addSession(app, 'a', DateTime(2026, 12, 4, 8, 30), 25);
+    await openCalendar(tester);
+    expect(
+      find.bySemanticsLabel('Học tập, 08:30 đến 08:55, 25 phút'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.bySemanticsLabel(RegExp('^Học tập, 08:30')));
+    await frames(tester);
+    expect(find.text('Sửa phiên'), findsOneWidget);
+    await tester.tap(find.text('Đọc')); // the other task
+    await tester.tap(find.byTooltip('Thêm 5 phút'));
+    await tester.pump();
+    expect(find.text('30 phút'), findsOneWidget);
+    await tester.tap(find.text('Lưu'));
+    await frames(tester);
+
+    final edited = today(app).single;
+    expect(edited.taskName, 'Đọc');
+    expect(edited.focusedSeconds, 30 * 60);
+    expect(edited.end.toLocal(), DateTime(2026, 12, 4, 9));
+    expect(
+      find.bySemanticsLabel('Đọc, 08:30 đến 09:00, 30 phút'),
+      findsOneWidget,
+    );
+    await close(tester);
+  });
+
+  testWidgets('saving without changes keeps the recorded times', (
+    tester,
+  ) async {
+    final app = await launch(tester);
+    final start = DateTime(2026, 12, 4, 8, 30, 17);
+    addSession(app, 'a', start, 25);
+    await openCalendar(tester);
+    await tester.tap(find.bySemanticsLabel(RegExp('^Học tập, 08:30')));
+    await frames(tester);
+    await tester.tap(find.text('Dừng sớm'));
+    await tester.tap(find.text('Lưu'));
+    await frames(tester);
+    final s = today(app).single;
+    expect(s.start, start.toUtc());
+    expect(s.result, SessionResult.stopped);
+    await close(tester);
+  });
+
+  testWidgets('"+" adds a session that just ended', (tester) async {
+    final app = await launch(tester);
+    await openCalendar(tester);
+    await tester.tap(find.byTooltip('Thêm phiên'));
+    await frames(tester);
+    expect(find.byType(SessionSheet), findsOneWidget);
+    // 25 minutes of the current task, ending at the last 5-minute mark.
+    expect(find.text('09:35'), findsOneWidget);
+    expect(find.text('10:00'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Thêm phiên'));
+    await frames(tester);
+    final added = today(app).single;
+    expect(added.taskName, 'Học tập');
+    expect(added.start.toLocal(), DateTime(2026, 12, 4, 9, 35));
+    expect(added.focusedSeconds, 25 * 60);
+    expect(added.device, 'test');
+    expect(find.bySemanticsLabel(RegExp('^Học tập, 09:35')), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('a session cannot end in the future', (tester) async {
+    final app = await launch(tester);
+    await openCalendar(tester);
+    await tester.tap(find.byTooltip('Thêm phiên'));
+    await frames(tester);
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byTooltip('Thêm 5 phút'));
+      await tester.pump();
+    }
+    expect(find.textContaining('kết thúc ở tương lai'), findsOneWidget);
+    final save = find.widgetWithText(FilledButton, 'Thêm phiên');
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+
+    // Starting earlier fixes it.
+    await tester.tap(find.byTooltip('Ngày trước'));
+    await tester.pump();
+    expect(find.text('Hôm qua'), findsOneWidget);
+    await tester.tap(save);
+    await frames(tester);
+    expect(today(app), isEmpty);
+    expect(
+      app.sessions.between(
+        DateTime(2026, 12, 3).toUtc(),
+        DateTime(2026, 12, 4).toUtc(),
+      ),
+      hasLength(1),
+    );
+    await close(tester);
+  });
+
+  testWidgets('delete asks first, then the session is gone', (tester) async {
+    final app = await launch(tester);
+    addSession(app, 'a', DateTime(2026, 12, 4, 8, 30), 25);
+    await openCalendar(tester);
+    await tester.tap(find.bySemanticsLabel(RegExp('^Học tập, 08:30')));
+    await frames(tester);
+    await tester.tap(find.text('Xoá'));
+    await frames(tester, 300);
+    expect(find.text('Xoá phiên này?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Xoá').last);
+    await frames(tester);
+    expect(today(app), isEmpty);
+    expect(find.text('Chưa có phiên nào trong ngày này'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('weeks step back, never past this week', (tester) async {
+    await launch(tester);
+    await openCalendar(tester);
+    final forward = find.byTooltip('Tuần sau');
+    expect(
+      tester
+          .widget<IconButton>(
+            find.ancestor(of: forward, matching: find.byType(IconButton)),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(find.byTooltip('Tuần trước'));
+    await frames(tester, 300);
+    expect(find.text('Tuần 48 · 23/11 – 29/11'), findsOneWidget);
+    expect(find.text('Hôm nay'), findsOneWidget);
+    await tester.tap(find.text('Hôm nay'));
+    await frames(tester, 300);
+    expect(find.text('Tuần 49 · 30/11 – 6/12'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('a wide screen opens on the week; a day opens on its own', (
+    tester,
+  ) async {
+    final app = await launch(tester, size: const Size(1180, 820));
+    addSession(app, 'a', DateTime(2026, 12, 2, 9), 25);
+    await openCalendar(tester);
+    expect(find.bySemanticsLabel(RegExp('^Học tập, 09:00')), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Thứ Năm 3/12'));
+    await frames(tester, 400);
+    expect(find.text('Chưa có phiên nào trong ngày này'), findsOneWidget);
+    await close(tester);
+  });
+}

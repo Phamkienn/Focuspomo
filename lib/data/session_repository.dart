@@ -64,6 +64,30 @@ WHERE id = ?
     );
   }
 
+  /// Saves an edit from the calendar: task, times, length and result.
+  void update(FocusSession session) {
+    _db.raw.execute(
+      '''
+UPDATE sessions
+SET task_id = ?, task_name = ?, task_color = ?, start_ms = ?, end_ms = ?,
+  planned_seconds = ?, focused_seconds = ?, result = ?, updated_at = ?
+WHERE id = ? AND deleted = 0
+''',
+      [
+        session.taskId,
+        session.taskName,
+        session.taskColor,
+        session.start.millisecondsSinceEpoch,
+        session.end.millisecondsSinceEpoch,
+        session.plannedSeconds,
+        session.focusedSeconds,
+        session.result.name,
+        _clock.now().millisecondsSinceEpoch,
+        session.id,
+      ],
+    );
+  }
+
   FocusSession? byId(String id) {
     final rows = _db.raw.select(
       'SELECT * FROM sessions WHERE id = ? AND deleted = 0',

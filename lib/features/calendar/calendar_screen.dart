@@ -1,12 +1,537 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Sessions on a day or week timeline (right of the timer).
-class CalendarScreen extends StatelessWidget {
+import '../../app_services.dart';
+import '../../core/dates.dart';
+import '../../core/formats.dart';
+import '../../theme/pomo_theme.dart';
+import '../../theme/tokens.dart';
+import '../../widgets/pill_segments.dart';
+import '../../widgets/round_icon_button.dart';
+import 'session_sheet.dart';
+import 'timeline.dart';
+
+/// How many days the calendar shows side by side.
+enum CalendarSpan {
+  day(1, 'Ngày'),
+  threeDays(3, '3 ngày'),
+  week(7, 'Tuần');
+
+  const CalendarSpan(this.days, this.label);
+
+  final int days;
+  final String label;
+}
+
+/// The focus sessions on a timeline (to the right of the timer).
+///
+/// One day on phones, the whole week on tablets and Windows. Tap a session
+/// to change or delete it; "+" adds one done without the timer.
+class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key, required this.onBack});
 
+  /// Back to the timer (to the left of this screen).
   final VoidCallback onBack;
 
   @override
-  Widget build(BuildContext context) =>
-      const Scaffold(body: Center(child: Text('Lịch')));
+  State<CalendarScreen> createState() => _CalendarScreenState();
+}
+
+class _CalendarScreenState extends State<CalendarScreen> {
+  /// Null until the user picks one: then it depends on the screen width.
+  CalendarSpan? _span;
+
+  /// The day in focus (local midnight). Null means today.
+  DateTime? _day;
+
+  @override
+  Widget build(BuildContext context) {
+    final services = AppScope.of(context);
+    return Material(
+      color: context.pomo.grouped,
+      child: SafeArea(
+        child: ListenableBuilder(
+          listenable: Listenable.merge([
+            services.settings,
+            services.timer.sessionsVersion,
+          ]),
+          builder: (context, _) => LayoutBuilder(
+            builder: (context, box) => _page(context, services, box.maxWidth),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _page(BuildContext context, AppServices services, double width) {
+    final now = services.clock.now().toLocal();
+    final today = startOfDay(now);
+    final day = _day ?? today;
+    final wide = width >= 600;
+    final span = _span ?? (wide ? CalendarSpan.week : CalendarSpan.day);
+    final weekStart = startOfWeek(
+      day,
+      firstWeekday: services.settings.value.firstWeekday,
+    );
+    final week = [for (var i = 0; i < 7; i++) addDays(weekStart, i)];
+    final days = switch (span) {
+      CalendarSpan.day => [day],
+      CalendarSpan.threeDays => [addDays(day, -2), addDays(day, -1), day],
+      CalendarSpan.week => week,
+    };
+    // From the day before: a session that crossed midnight shows too.
+    final sessions = services.sessions.between(
+      addDays(days.first, -1).toUtc(),
+      addDays(days.last, 1).toUtc(),
+    );
+    final empty = !sessions.any(
+      (s) =>
+          s.end.toLocal().isAfter(days.first) &&
+          s.start.toLocal().isBefore(addDays(days.last, 1)),
+    );
+
+    void show(DateTime d, {CalendarSpan? as}) => setState(() {
+      _day = isSameDay(d, today) ? null : d;
+      if (as != null) _span = as;
+    });
+
+    return Column(
+      children: [
+        _Header(
+          day: day,
+          span: span,
+          wide: wide,
+          onBack: widget.onBack,
+          onSpan: (s) => setState(() => _span = s),
+          onAdd: () => showSessionSheet(context, day: day),
+        ),
+        _WeekStepper(
+          weekStart: weekStart,
+          canGoForward:
+              addDays(weekStart, 7).isBefore(today) ||
+              isSameDay(addDays(weekStart, 7), today),
+          onStep: (weeks) {
+            final next = addDays(day, 7 * weeks);
+            show(next.isAfter(today) ? today : next);
+          },
+          onToday: isSameDay(day, today) ? null : () => show(today),
+        ),
+        _DayStrip(
+          week: week,
+          inView: days,
+          today: today,
+          // In the week view a day opens on its own.
+          onTap: (d) =>
+              show(d, as: span == CalendarSpan.week ? CalendarSpan.day : null),
+        ),
+        Expanded(
+          child: Stack(
+            children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: Timeline(
+                  key: ValueKey('${span.name} ${days.first}'),
+                  days: days,
+                  sessions: sessions,
+                  now: () => services.clock.now().toLocal(),
+                  onTapSession: (s) => showSessionSheet(context, session: s),
+                ),
+              ),
+              if (empty)
+                Positioned(
+                  top: 18,
+                  left: 0,
+                  right: 0,
+                  child: IgnorePointer(
+                    child: Center(
+                      child: _EmptyNote(
+                        span == CalendarSpan.day
+                            ? 'Chưa có phiên nào trong ngày này'
+                            : 'Chưa có phiên nào trong những ngày này',
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.day,
+    required this.span,
+    required this.wide,
+    required this.onBack,
+    required this.onSpan,
+    required this.onAdd,
+  });
+
+  final DateTime day;
+  final CalendarSpan span;
+  final bool wide;
+  final VoidCallback onBack;
+  final ValueChanged<CalendarSpan> onSpan;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pomo;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+      child: Row(
+        children: [
+          RoundIconButton(
+            icon: Icons.arrow_back_rounded,
+            tooltip: 'Về đồng hồ',
+            onPressed: onBack,
+            filled: true,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: 'Tháng ${day.month} '),
+                      TextSpan(
+                        text: '${day.year}',
+                        style: TextStyle(color: c.textSecondary),
+                      ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w900,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (wide)
+            PillSegments<CalendarSpan>(
+              segments: {for (final s in CalendarSpan.values) s: s.label},
+              selected: span,
+              onChanged: onSpan,
+            )
+          else
+            _SpanMenu(span: span, onChanged: onSpan),
+          const SizedBox(width: 8),
+          RoundIconButton(
+            icon: Icons.add_rounded,
+            tooltip: 'Thêm phiên',
+            onPressed: onAdd,
+            filled: true,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Ngày ⌄" on phones: a small menu instead of three segments.
+class _SpanMenu extends StatelessWidget {
+  const _SpanMenu({required this.span, required this.onChanged});
+
+  final CalendarSpan span;
+  final ValueChanged<CalendarSpan> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pomo;
+    return PopupMenuButton<CalendarSpan>(
+      initialValue: span,
+      tooltip: 'Số ngày hiện',
+      onSelected: onChanged,
+      position: PopupMenuPosition.under,
+      color: c.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      itemBuilder: (context) => [
+        for (final s in CalendarSpan.values)
+          PopupMenuItem(
+            value: s,
+            child: Text(
+              s.label,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: c.textPrimary,
+              ),
+            ),
+          ),
+      ],
+      child: Container(
+        height: 40,
+        padding: const EdgeInsets.only(left: 14, right: 8),
+        decoration: ShapeDecoration(
+          color: c.surface,
+          shape: const StadiumBorder(),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              span.label,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                color: c.textPrimary,
+              ),
+            ),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 22,
+              color: c.textSecondary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// ‹ Tuần 49 · 30/11 – 6/12 ›, and "Hôm nay" when away from today.
+class _WeekStepper extends StatelessWidget {
+  const _WeekStepper({
+    required this.weekStart,
+    required this.canGoForward,
+    required this.onStep,
+    required this.onToday,
+  });
+
+  final DateTime weekStart;
+  final bool canGoForward;
+  final ValueChanged<int> onStep;
+  final VoidCallback? onToday;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pomo;
+    final weekEnd = addDays(weekStart, 6);
+    // The middle day decides the week number, whichever day starts it.
+    final number = isoWeekNumber(addDays(weekStart, 3));
+    final onToday = this.onToday;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(
+            child: Container(
+              decoration: ShapeDecoration(
+                color: c.surface,
+                shape: const StadiumBorder(),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: 'Tuần trước',
+                    icon: const Icon(Icons.chevron_left_rounded),
+                    color: c.textPrimary,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => onStep(-1),
+                  ),
+                  Flexible(
+                    child: Text(
+                      'Tuần $number · ${dayMonth(weekStart)} – ${dayMonth(weekEnd)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Tuần sau',
+                    icon: const Icon(Icons.chevron_right_rounded),
+                    color: c.textPrimary,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: canGoForward ? () => onStep(1) : null,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (onToday != null) ...[
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: onToday,
+              style: TextButton.styleFrom(
+                foregroundColor: PomoTokens.today,
+                textStyle: const TextStyle(
+                  fontFamily: PomoTheme.fontFamily,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              child: const Text('Hôm nay'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// The week's days. Today is red; the days on screen are raised.
+class _DayStrip extends StatelessWidget {
+  const _DayStrip({
+    required this.week,
+    required this.inView,
+    required this.today,
+    required this.onTap,
+  });
+
+  final List<DateTime> week;
+  final List<DateTime> inView;
+  final DateTime today;
+  final ValueChanged<DateTime> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      // Lined up with the timeline's day columns.
+      padding: const EdgeInsets.only(
+        left: Timeline.gutter,
+        right: Timeline.rightPadding,
+        bottom: 4,
+      ),
+      child: Row(
+        children: [
+          for (final d in week)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: _DayChip(
+                  day: d,
+                  isToday: isSameDay(d, today),
+                  inView: inView.any((v) => isSameDay(v, d)),
+                  future: d.isAfter(today),
+                  onTap: () => onTap(d),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DayChip extends StatelessWidget {
+  const _DayChip({
+    required this.day,
+    required this.isToday,
+    required this.inView,
+    required this.future,
+    required this.onTap,
+  });
+
+  final DateTime day;
+  final bool isToday;
+  final bool inView;
+  final bool future;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pomo;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final Color fill, ink;
+    if (isToday) {
+      fill = PomoTokens.today;
+      ink = const Color(0xFFFFFFFF);
+    } else if (inView) {
+      fill = dark ? c.pill : c.surface;
+      ink = c.textPrimary;
+    } else {
+      fill = c.textSecondary.withValues(alpha: 0.08);
+      ink = c.textSecondary.withValues(alpha: future ? 0.45 : 1);
+    }
+    return Semantics(
+      button: !future,
+      selected: inView,
+      label:
+          '${weekdayLong(day)} ${dayMonth(day)}${isToday ? ', hôm nay' : ''}',
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: future ? null : onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          height: 52,
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(14),
+            boxShadow: inView && !isToday && !dark
+                ? const [
+                    BoxShadow(
+                      color: Color(0x12000000),
+                      blurRadius: 6,
+                      offset: Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                weekdayShort(day),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: ink.withValues(alpha: ink.a * 0.8),
+                ),
+              ),
+              Text(
+                '${day.day}',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w900,
+                  color: ink,
+                  height: 1.1,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyNote extends StatelessWidget {
+  const _EmptyNote(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pomo;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: ShapeDecoration(
+        color: c.surface.withValues(alpha: 0.92),
+        shape: const StadiumBorder(),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 13.5,
+          fontWeight: FontWeight.w700,
+          color: c.textSecondary,
+        ),
+      ),
+    );
+  }
 }

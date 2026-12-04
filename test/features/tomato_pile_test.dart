@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pomo/features/pile/tilt.dart';
 import 'package:pomo/features/pile/tomato_pile.dart';
-import 'package:pomo/features/pile/week_pile.dart';
+import 'package:pomo/core/dates.dart';
 
 class FakeTilt implements TiltSource {
   final controller = StreamController<(double, double, double)>.broadcast();

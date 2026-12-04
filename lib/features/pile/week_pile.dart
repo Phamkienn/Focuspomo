@@ -1,15 +1,10 @@
 import 'package:flutter/widgets.dart';
 
 import '../../app_services.dart';
+import '../../core/dates.dart';
 import '../../domain/focus_session.dart';
 import 'tilt.dart';
 import 'tomato_pile.dart';
-
-/// Midnight (local time) at the start of the week that holds [now].
-DateTime startOfWeek(DateTime now, {int firstWeekday = DateTime.monday}) {
-  final back = (now.weekday - firstWeekday) % 7;
-  return DateTime(now.year, now.month, now.day - back);
-}
 
 /// This week's focus sessions as a [TomatoPile]: a happy tomato for each
 /// finished session, a sad one for each session stopped early.
