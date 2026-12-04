@@ -1,0 +1,5 @@
+# Permissions a release APK may request. CI fails on anything else.
+# Adding a line here is a security decision: say why in the commit message.
+#
+# Added by androidx.core for targetSdk 33+, protects the app's own receivers.
+io.github.phamkienn.pomo.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION

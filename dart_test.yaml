@@ -1,0 +1,3 @@
+tags:
+  # Screenshot/icon rendering in test_preview/, run on demand only.
+  preview: {}

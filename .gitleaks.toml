@@ -1,0 +1,11 @@
+# Secret scanning rules: gitleaks defaults + a few paths that cannot hold secrets.
+title = "Pomo gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Binary assets"
+paths = [
+  '''\.(png|jpe?g|ico|ttf|otf)$''',
+]

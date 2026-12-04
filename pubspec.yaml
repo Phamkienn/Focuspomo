@@ -1,0 +1,37 @@
+name: pomo
+description: "Personal Pomodoro app (private)."
+publish_to: 'none'
+
+# version = name+build. CI overrides the build number with the run number,
+# so every build installs over the previous one.
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.5.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  fonts:
+    # Nunito (SIL Open Font License 1.1, see assets/fonts/OFL.txt).
+    # Static weights cut from the official variable font in google/fonts.
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito-Regular.ttf
+        - asset: assets/fonts/Nunito-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Nunito-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Nunito-ExtraBold.ttf
+          weight: 800
+        - asset: assets/fonts/Nunito-Black.ttf
+          weight: 900

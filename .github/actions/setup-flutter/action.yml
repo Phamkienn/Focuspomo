@@ -1,0 +1,41 @@
+name: Set up Flutter
+description: >
+  Installs the pinned Flutter SDK straight from github.com/flutter/flutter
+  (no third-party action) and exports build info for the build steps.
+inputs:
+  version:
+    description: Flutter version (a git tag of flutter/flutter). Change it only here.
+    required: false
+    default: '3.50.1'
+runs:
+  using: composite
+  steps:
+    - name: Install Flutter
+      shell: bash
+      env:
+        FLUTTER_VERSION: ${{ inputs.version }}
+      run: |
+        dir="$RUNNER_TEMP/flutter"
+        git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$dir"
+        echo "$dir/bin" >> "$GITHUB_PATH"
+    - name: Configure Flutter (analytics off)
+      shell: bash
+      run: |
+        flutter config --no-analytics --no-cli-animations > /dev/null
+        dart --disable-analytics > /dev/null
+        flutter --version
+    - name: Build info
+      shell: bash
+      run: |
+        # Build number = commit count, so every newer commit installs over the older build
+        # (needs actions/checkout with fetch-depth: 0).
+        name="$(sed -n 's/^version: *\([0-9][0-9.]*\).*/\1/p' pubspec.yaml)"
+        number="$(git rev-list --count HEAD)"
+        {
+          echo "BUILD_NAME=$name"
+          echo "BUILD_NUMBER=$number"
+          echo "APP_VERSION=$name+$number"
+          echo "SHORT_SHA=${GITHUB_SHA::7}"
+          echo "FILE_STEM=pomo-$name-b$number"
+        } >> "$GITHUB_ENV"
+        echo "Build $name+$number (${GITHUB_SHA::7})"

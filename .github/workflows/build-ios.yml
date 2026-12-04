@@ -1,0 +1,64 @@
+name: Build iPad (unsigned .ipa)
+
+# Manual only: macOS minutes cost ~10x. Run it from the Actions tab
+# ("Use workflow from" = the branch or tag to build). Install the .ipa on the
+# iPad with Sideloadly or AltStore from Windows (see README).
+on:
+  workflow_dispatch:
+    inputs:
+      release-tag:
+        description: Also attach the .ipa to this existing release (optional), e.g. v0.1.0
+        required: false
+        default: ''
+
+permissions: {}
+
+jobs:
+  ipa:
+    name: Unsigned .ipa
+    runs-on: macos-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+      - name: Build (no code signing; Sideloadly/AltStore signs it with your Apple ID)
+        run: >-
+          flutter build ios --release --no-codesign
+          --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
+          --dart-define=APP_VERSION="$APP_VERSION"
+          --dart-define=GIT_SHA="$SHORT_SHA"
+      - name: Package .ipa
+        run: |
+          mkdir -p ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app ipa/Payload/
+          (cd ipa && zip -qry "../$FILE_STEM-ipad-unsigned.ipa" Payload)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-ipa
+          path: pomo-*-ipad-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+  attach:
+    name: Attach to release
+    needs: ipa
+    if: inputs.release-tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-ipa
+          path: dist
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release-tag }}
+        run: gh release upload "$TAG" dist/*.ipa --repo "$GITHUB_REPOSITORY" --clobber

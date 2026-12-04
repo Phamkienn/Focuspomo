@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+    permissions:
+      contents: read
+
+  android:
+    name: Android
+    needs: checks
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/build-android.yml
+    permissions:
+      contents: read
+    secrets: inherit
