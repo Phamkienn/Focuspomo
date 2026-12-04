@@ -57,11 +57,14 @@ Khoá không hiện trong log, không vào repo, không đi qua chat.
    - Permissions (quyền của repository): thêm **Secrets** → **Read and write**. Không cần quyền nào khác.
    - **Generate token** → copy token (GitHub chỉ hiện một lần).
 2. **Thêm 2 secret tạm:** repo `Focuspomo` → **Settings** → **Secrets and variables** → **Actions** →
-   **New repository secret**:
-   - `KEY_SETUP_TOKEN`: dán token vừa copy.
-   - `KEY_BACKUP_PASSPHRASE`: một passphrase dài, ít nhất 12 ký tự (ví dụ 4–5 từ ngẫu nhiên),
-     chỉ dùng chữ **không dấu**, số và ký hiệu.
+   tab **Secrets** (không dùng tab *Variables*, vì variable không được ẩn) → **New repository secret**.
+   Trang này chỉ có 2 ô, **Name** và **Secret**, và mỗi lần chỉ tạo một secret. Làm 2 lần, mỗi lần bấm **Add secret**:
+   - Lần 1: ô Name gõ `KEY_SETUP_TOKEN`, ô Secret dán token vừa copy.
+   - Lần 2: bấm lại **New repository secret**. Ô Name gõ `KEY_BACKUP_PASSPHRASE`, ô Secret gõ một passphrase dài,
+     ít nhất 12 ký tự (ví dụ 4–5 từ ngẫu nhiên), chỉ dùng chữ **không dấu**, số và ký hiệu, không thừa dấu cách ở đầu hay cuối.
      **Lưu nó vào trình quản lý mật khẩu trước khi dán.** Đây là chìa duy nhất mở bản sao lưu khoá.
+
+   Xong, mục *Repository secrets* hiện đủ 2 tên. Giá trị luôn bị ẩn, kể cả với bạn.
 3. **Chạy workflow:** tab **Actions** → **Create Android release key** → **Run workflow** → **Run workflow**.
    Đợi dấu ✓ xanh (khoảng 1–2 phút). Nếu khoá đã có thì workflow tự dừng, nên lỡ bấm thêm lần nữa
    cũng không ghi đè khoá cũ.
@@ -81,7 +84,7 @@ Khoá không hiện trong log, không vào repo, không đi qua chat.
 ### Khôi phục khoá (lỡ xoá secret, hoặc chuyển repo)
 
 Giải nén `pomo-android-key-backup.7z` bằng passphrase. File `README.txt` bên trong ghi mật khẩu khoá.
-Tạo lại 4 secret:
+Tạo lại 4 secret, mỗi secret một lần **New repository secret** (tên ở ô Name, giá trị ở ô Secret):
 
 | Secret | Giá trị |
 |---|---|
