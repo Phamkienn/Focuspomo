@@ -2,8 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_services.dart';
 import 'data/pomo_database.dart';
+import 'features/home/home_shell.dart';
 import 'features/startup/startup_screens.dart';
-import 'features/timer/timer_screen.dart';
 import 'theme/pomo_theme.dart';
 
 class PomoApp extends StatefulWidget {
@@ -24,7 +24,7 @@ class _PomoAppState extends State<PomoApp> {
   void initState() {
     super.initState();
     if (widget.services != null) {
-      _services = widget.services;
+      _use(widget.services!);
     } else {
       _open();
     }
@@ -38,7 +38,7 @@ class _PomoAppState extends State<PomoApp> {
         services.dispose();
         return;
       }
-      setState(() => _services = services);
+      setState(() => _use(services));
     } on Object catch (e) {
       if (mounted) setState(() => _error = e);
     }
@@ -54,8 +54,17 @@ class _PomoAppState extends State<PomoApp> {
     await _open();
   }
 
+  void _use(AppServices services) {
+    _services?.settings.removeListener(_onSettings);
+    _services = services..settings.addListener(_onSettings);
+  }
+
+  /// The theme follows the Settings screen.
+  void _onSettings() => setState(() {});
+
   @override
   void dispose() {
+    _services?.settings.removeListener(_onSettings);
     // Services passed in by a test belong to the test.
     if (widget.services == null) _services?.dispose();
     super.dispose();
@@ -70,12 +79,13 @@ class _PomoAppState extends State<PomoApp> {
       debugShowCheckedModeBanner: false,
       theme: PomoTheme.light(),
       darkTheme: PomoTheme.dark(),
+      themeMode: services?.settings.value.themeMode ?? ThemeMode.system,
       // Above the Navigator, so sheets and pushed pages can reach it too.
       builder: (context, child) => services == null
           ? child!
           : AppScope(services: services, child: child!),
       home: services != null
-          ? const TimerScreen()
+          ? const HomeShell()
           : error != null
           ? StartupErrorScreen(
               locked: error is DatabaseLockedException,

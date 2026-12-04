@@ -21,8 +21,9 @@ abstract interface class TimerAlerts {
   /// Nothing is running: remove the countdown and the scheduled alert.
   Future<void> cancel();
 
-  /// The segment ended while the app is open.
-  void ring();
+  /// The segment ended while the app is open: a vibration and, where the
+  /// app makes it (Windows), a sound.
+  void ring({bool sound = true, bool haptics = true});
 }
 
 /// Native notifications on Android and iOS (channel "pomo/notify", see
@@ -66,10 +67,10 @@ class PlatformTimerAlerts implements TimerAlerts {
   }
 
   @override
-  void ring() {
-    HapticFeedback.heavyImpact();
+  void ring({bool sound = true, bool haptics = true}) {
+    if (haptics) HapticFeedback.heavyImpact();
     // Mobile platforms ignore this; their notification makes the sound.
-    SystemSound.play(SystemSoundType.alert);
+    if (sound) SystemSound.play(SystemSoundType.alert);
   }
 
   /// A failing notification must never break the timer.

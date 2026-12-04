@@ -13,10 +13,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pomo/app.dart';
 import 'package:pomo/app_services.dart';
-import 'package:pomo/features/timer/tomato_mascot.dart';
 import 'package:pomo/theme/tokens.dart';
 
 import '../test/support/test_app.dart';
+import 'icon_painter.dart';
 
 Future<void> _loadFonts() async {
   final nunito = FontLoader('Nunito');

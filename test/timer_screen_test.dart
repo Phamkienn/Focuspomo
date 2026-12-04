@@ -50,7 +50,7 @@ void main() {
     await settle(tester);
   }
 
-  testWidgets('idle: the first task, its cycles and today so far', (
+  testWidgets('idle: the first task, its cycles and an empty pile', (
     tester,
   ) async {
     await launch(tester);
@@ -58,8 +58,8 @@ void main() {
     expect(find.text('Học tập'), findsOneWidget);
     expect(find.text('Cycle 1/4'), findsOneWidget);
     expect(find.text('Bắt đầu'), findsOneWidget);
-    expect(find.text('Hôm nay chưa có phiên nào'), findsOneWidget);
-    expect(find.byType(TomatoMascot), findsOneWidget);
+    expect(find.bySemanticsLabel('Tuần này chưa có cà chua'), findsOneWidget);
+    expect(find.byType(TomatoMascot), findsNothing, reason: 'no big tomato');
     await close(tester);
   });
 
@@ -94,7 +94,7 @@ void main() {
     expect(app.timer.state.phase, TimerPhase.idle);
     expect(find.text('Hết giờ nghỉ · sẵn sàng chưa?'), findsOneWidget);
     expect(find.text('Cycle 2/4'), findsOneWidget);
-    expect(find.text('Hôm nay: 1 cycle · 25m tập trung'), findsOneWidget);
+    expect(find.bySemanticsLabel('Tuần này: 1 cà chua'), findsOneWidget);
     expect(device.alerts.rings, 2);
     await close(tester);
   });
@@ -109,7 +109,10 @@ void main() {
 
     await holdToStop(tester);
     expect(app.timer.state.phase, TimerPhase.idle);
-    expect(find.text('Hôm nay: 0 cycle · 2m tập trung'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Tuần này: 1 cà chua, 1 quả dừng sớm'),
+      findsOneWidget,
+    );
     await close(tester);
   });
 
@@ -137,7 +140,7 @@ void main() {
 
     await holdToStop(tester);
     expect(find.text('Chưa đủ 1 phút nên không lưu'), findsOneWidget);
-    expect(find.text('Hôm nay chưa có phiên nào'), findsOneWidget);
+    expect(find.bySemanticsLabel('Tuần này chưa có cà chua'), findsOneWidget);
     await close(tester);
   });
 
@@ -162,7 +165,9 @@ void main() {
     expect(app.timer.state.cycle, 2, reason: 'skipping starts cycle 2');
     expect(app.timer.state.phase, TimerPhase.focus);
     await holdToStop(tester);
-    expect(find.text('Hôm nay: 1 cycle · 30m tập trung'), findsOneWidget);
+    final saved = app.sessions.between(DateTime.utc(2000), DateTime.utc(3000));
+    expect(saved.map((s) => s.focusedSeconds), [30 * 60]);
+    expect(find.bySemanticsLabel('Tuần này: 1 cà chua'), findsOneWidget);
     await close(tester);
   });
 

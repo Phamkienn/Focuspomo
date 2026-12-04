@@ -14,6 +14,7 @@ class HoldToStop extends StatefulWidget {
     required this.child,
     this.holdFor = const Duration(milliseconds: 1500),
     this.scale = 1,
+    this.haptics = true,
   });
 
   final String label;
@@ -21,6 +22,9 @@ class HoldToStop extends StatefulWidget {
   final Widget child;
   final Duration holdFor;
   final double scale;
+
+  /// A tick when the hold starts and a bump when it stops.
+  final bool haptics;
 
   @override
   State<HoldToStop> createState() => _HoldToStopState();
@@ -38,7 +42,7 @@ class _HoldToStopState extends State<HoldToStop>
 
   void _onStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed) {
-      HapticFeedback.mediumImpact();
+      if (widget.haptics) HapticFeedback.mediumImpact();
       _progress.value = 0;
       widget.onStop();
     }
@@ -47,7 +51,7 @@ class _HoldToStopState extends State<HoldToStop>
   void _down(PointerDownEvent _) {
     _pointers++;
     if (_pointers == 1) {
-      HapticFeedback.selectionClick();
+      if (widget.haptics) HapticFeedback.selectionClick();
       _progress.forward();
     }
   }

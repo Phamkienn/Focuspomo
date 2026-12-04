@@ -1,81 +1,496 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter, lerpDouble;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_services.dart';
-import '../../build_info.dart';
 import '../../domain/task.dart';
 import '../../domain/timer_engine.dart';
 import '../../theme/pomo_theme.dart';
+import '../pile/tilt.dart';
+import '../pile/week_pile.dart';
+import '../settings/settings_controller.dart';
 import '../tasks/task_picker_sheet.dart';
 import 'clock_text.dart';
 import 'cycle_dots.dart';
 import 'hold_to_stop.dart';
+import 'rolling_clock.dart';
 import 'timer_controller.dart';
-import 'today_summary.dart';
 import 'tomato_mascot.dart';
 
 /// The home screen: idle → focus → "good job" → break → idle.
-class TimerScreen extends StatelessWidget {
-  const TimerScreen({super.key});
+///
+/// One layout that moves between the phases:
+/// - Start: the digits glide down to the middle and shrink a little, the
+///   task and the button fade away, and the tomato pile drops off the
+///   bottom of the screen.
+/// - Time's up: the digits dim, then the "good job" card zooms in from a
+///   blur.
+/// - Break: the card blurs away and the break countdown comes into focus.
+/// - Back to idle: everything returns, the pile rises, and the new tomato
+///   drops onto it.
+class TimerScreen extends StatefulWidget {
+  const TimerScreen({
+    super.key,
+    this.visible = true,
+    this.tilt,
+    this.onSettings,
+    this.onCalendar,
+    this.onSummary,
+  });
 
-  static void comingSoon(BuildContext context, String feature) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('$feature sẽ có ở Phase 1b')));
+  /// False while another page covers the timer: the pile rests.
+  final bool visible;
+
+  /// Accelerometer for the pile (the device's own when null).
+  final TiltSource? tilt;
+
+  final VoidCallback? onSettings;
+  final VoidCallback? onCalendar;
+  final VoidCallback? onSummary;
+
+  @override
+  State<TimerScreen> createState() => _TimerScreenState();
+}
+
+class _TimerScreenState extends State<TimerScreen>
+    with TickerProviderStateMixin {
+  /// 0 = idle layout, 1 = running layout (focus, good job, break).
+  late final AnimationController _run = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 700),
+  );
+
+  /// The "good job" card: the digits dim first, then the card comes in.
+  late final AnimationController _done = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 750),
+    reverseDuration: const Duration(milliseconds: 450),
+  );
+
+  late final TiltSource _deviceTilt = widget.tilt ?? SensorTilt.forThisDevice();
+
+  TimerController? _timer;
+  TimerPhase _phase = TimerPhase.idle;
+
+  /// Focus or break: what the running layout shows, also while it leaves.
+  TimerPhase _running = TimerPhase.focus;
+  bool _roll = false;
+
+  /// The card as it was when time was up, kept while it blurs away.
+  Widget? _doneCard;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final timer = AppScope.of(context).timer;
+    if (identical(timer, _timer)) return;
+    _timer?.removeListener(_onTimer);
+    _timer = timer..addListener(_onTimer);
+    _setPhase(timer.state.phase);
+    // Open in the right layout, without animating.
+    _run.value = _phase == TimerPhase.idle ? 0 : 1;
+    _done.value = _phase == TimerPhase.focusDone ? 1 : 0;
+  }
+
+  @override
+  void dispose() {
+    _timer?.removeListener(_onTimer);
+    _run.dispose();
+    _done.dispose();
+    super.dispose();
+  }
+
+  void _setPhase(TimerPhase phase) {
+    _phase = phase;
+    if (phase == TimerPhase.focus || phase == TimerPhase.rest) {
+      _running = phase;
+    }
+  }
+
+  void _onTimer() {
+    final state = _timer!.state;
+    final changed = state.phase != _phase;
+    setState(() {
+      // Countdown ticks change in place; a new task or phase rolls.
+      _roll = changed || !state.isRunning;
+      _setPhase(state.phase);
+    });
+    if (!changed) return;
+    if (_phase == TimerPhase.idle) {
+      _run.reverse();
+    } else {
+      _run.forward();
+    }
+    if (_phase == TimerPhase.focusDone) {
+      _done.forward();
+    } else {
+      _done.reverse();
+    }
+  }
+
+  void _start(AppSettings settings) {
+    if (settings.haptics) HapticFeedback.mediumImpact();
+    _timer!.start();
+  }
+
+  void _stopFocus() {
+    final saved = _timer!.stopFocus();
+    if (!saved) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Chưa đủ 1 phút nên không lưu')),
+        );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final timer = AppScope.of(context).timer;
+    final services = AppScope.of(context);
     return ListenableBuilder(
-      listenable: timer,
+      listenable: services.settings,
       builder: (context, _) {
-        final state = timer.state;
+        final settings = services.settings.value;
         return Scaffold(
           body: _Background(
-            phase: state.phase,
-            child: SafeArea(
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  // Designed on a 360 x 740 phone; grows on iPad and Windows.
-                  final scale = math
-                      .min(box.maxWidth / 360, box.maxHeight / 740)
-                      .clamp(0.7, 1.6)
-                      .toDouble();
-                  return AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 350),
-                    switchInCurve: Curves.easeOut,
-                    switchOutCurve: Curves.easeIn,
-                    child: switch (state.phase) {
-                      TimerPhase.idle => _IdleView(
-                        key: const ValueKey('idle'),
-                        timer: timer,
-                        scale: scale,
-                      ),
-                      TimerPhase.focus => _FocusView(
-                        key: const ValueKey('focus'),
-                        timer: timer,
-                        scale: scale,
-                      ),
-                      TimerPhase.focusDone => _DoneView(
-                        key: const ValueKey('done'),
-                        timer: timer,
-                        scale: scale,
-                      ),
-                      TimerPhase.rest => _RestView(
-                        key: const ValueKey('rest'),
-                        timer: timer,
-                        scale: scale,
-                      ),
-                    },
-                  );
-                },
-              ),
+            phase: _phase,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _PileLayer(
+                  run: _run,
+                  child: WeekPile(
+                    active: _phase == TimerPhase.idle && widget.visible,
+                    tilt: settings.tilt ? _deviceTilt : const NoTilt(),
+                    haptics: settings.haptics,
+                    firstWeekday: settings.firstWeekday,
+                  ),
+                ),
+                SafeArea(
+                  child: LayoutBuilder(
+                    builder: (context, box) =>
+                        _stage(context, box.biggest, settings),
+                  ),
+                ),
+              ],
             ),
           ),
         );
       },
+    );
+  }
+
+  Widget _stage(BuildContext context, Size size, AppSettings settings) {
+    final timer = _timer!;
+    final s = math
+        .min(size.width / 360, size.height / 740)
+        .clamp(0.55, 1.6)
+        .toDouble();
+    final digitsFont = 96 * s;
+    final digitsHeight = digitsFont * 1.05;
+    const topBarHeight = 56.0;
+    final idleY = math.max(
+      size.height * 0.25,
+      topBarHeight + digitsHeight / 2 + 4,
+    );
+    final runY = size.height * 0.44;
+    // Room for the task, the cycle line and the banner under the digits.
+    final idleBelow = idleY + digitsHeight / 2 + 8 * s;
+    final startY = math.max(size.height * 0.64, idleBelow + 150 * s);
+
+    return AnimatedBuilder(
+      animation: Listenable.merge([_run, _done]),
+      builder: (context, _) {
+        final state = timer.state;
+        final run = Curves.easeInOutCubic.transform(_run.value);
+        // Idle controls leave early and return late; running ones the
+        // other way round.
+        final idleShown =
+            1 - Curves.easeOut.transform((_run.value / 0.45).clamp(0.0, 1.0));
+        final runShown = Curves.easeIn.transform(
+          ((_run.value - 0.55) / 0.45).clamp(0.0, 1.0),
+        );
+        final dim = (_done.value / 0.45).clamp(0.0, 1.0);
+        final card = Curves.easeOutCubic.transform(
+          ((_done.value - 0.45) / 0.55).clamp(0.0, 1.0),
+        );
+        final runningShown = runShown * (1 - card);
+
+        final digitsScale = lerpDouble(1, 0.86, run)!;
+        final digitsY = lerpDouble(idleY, runY, run)!;
+        final halfDigits = digitsHeight * digitsScale / 2;
+        final belowTop = digitsY + halfDigits + 8 * s;
+        final idle = _phase == TimerPhase.idle;
+
+        if (_phase == TimerPhase.focusDone) {
+          _doneCard = _DoneCard(timer: timer, size: size, scale: s);
+        } else if (card == 0) {
+          _doneCard = null;
+        }
+
+        return Stack(
+          children: [
+            if (idleShown > 0)
+              Positioned(
+                key: const ValueKey('top-bar'),
+                left: 0,
+                right: 0,
+                top: 0,
+                child: _Fade(
+                  opacity: idleShown,
+                  enabled: idle,
+                  child: _TopBar(
+                    onSettings: widget.onSettings,
+                    onSummary: widget.onSummary,
+                    onCalendar: widget.onCalendar,
+                  ),
+                ),
+              ),
+            if (runningShown > 0 && _running == TimerPhase.rest)
+              Positioned(
+                key: const ValueKey('rest-label'),
+                left: 0,
+                right: 0,
+                top: 0,
+                height: digitsY - halfDigits,
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Opacity(
+                    opacity: runningShown,
+                    child: Text(
+                      state.restKind == RestKind.long
+                          ? 'Nghỉ dài'
+                          : 'Nghỉ ngắn',
+                      style: _textStyle(context, 20 * s, FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ),
+            _centeredAt(
+              key: const ValueKey('digits'),
+              y: digitsY,
+              child: _blurred(
+                sigma: 10 * card,
+                child: Opacity(
+                  opacity: (1 - 0.55 * dim) * (1 - card),
+                  child: Transform.scale(
+                    scale: digitsScale,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: RollingClock(
+                        text: _digitsText(timer),
+                        roll: _roll,
+                        style: TextStyle(
+                          fontSize: digitsFont,
+                          fontWeight: FontWeight.w800,
+                          height: 1.05,
+                          letterSpacing: -1.5 * s,
+                          color: context.pomo.textPrimary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (idleShown > 0)
+              Positioned(
+                key: const ValueKey('idle-below'),
+                left: 0,
+                right: 0,
+                top: belowTop,
+                child: _Fade(
+                  opacity: idleShown,
+                  enabled: idle,
+                  child: _IdleDetails(timer: timer, scale: s),
+                ),
+              ),
+            if (runningShown > 0)
+              Positioned(
+                key: const ValueKey('running-below'),
+                left: 0,
+                right: 0,
+                top: belowTop,
+                child: Opacity(
+                  opacity: runningShown,
+                  child: _running == TimerPhase.rest
+                      ? _RestDetails(timer: timer, scale: s)
+                      : _FocusDetails(timer: timer, scale: s),
+                ),
+              ),
+            if (idleShown > 0)
+              _centeredAt(
+                key: const ValueKey('start'),
+                y: startY,
+                child: _Fade(
+                  opacity: idleShown,
+                  enabled: idle,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _Pill(
+                        label: 'Bắt đầu',
+                        onPressed: () => _start(settings),
+                        scale: s,
+                        primary: true,
+                      ),
+                      if (state.cycle > 1) ...[
+                        SizedBox(height: 10 * s),
+                        _Pill(
+                          label: 'Về cycle 1',
+                          onPressed: timer.finish,
+                          scale: s * 0.8,
+                          minWidth: 0,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            if (runningShown > 0 && _running == TimerPhase.rest)
+              _centeredAt(
+                key: const ValueKey('stop-rest'),
+                y: math.max(size.height * 0.74, belowTop + 110 * s),
+                child: _Fade(
+                  opacity: runningShown,
+                  enabled: _phase == TimerPhase.rest,
+                  child: _Pill(
+                    label: 'Dừng nghỉ',
+                    onPressed: timer.stopRest,
+                    scale: s,
+                  ),
+                ),
+              ),
+            if (_phase == TimerPhase.focus)
+              Positioned.fill(
+                key: const ValueKey('hold'),
+                child: Opacity(
+                  opacity: runShown,
+                  child: HoldToStop(
+                    label: 'Giữ để dừng',
+                    scale: s,
+                    haptics: settings.haptics,
+                    onStop: _stopFocus,
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ),
+            if (card > 0 && _doneCard != null)
+              Positioned.fill(
+                key: const ValueKey('done'),
+                child: IgnorePointer(
+                  ignoring: _phase != TimerPhase.focusDone,
+                  child: _blurred(
+                    sigma: 12 * (1 - card),
+                    child: Opacity(
+                      opacity: card,
+                      child: Transform.scale(
+                        scale: 1.18 - 0.18 * card,
+                        child: _doneCard,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  String _digitsText(TimerController timer) => switch (timer.state.phase) {
+    TimerPhase.idle => formatClock(Duration(minutes: timer.task.focusMinutes)),
+    TimerPhase.focusDone => formatClock(Duration.zero),
+    TimerPhase.focus || TimerPhase.rest => formatClock(timer.remaining),
+  };
+
+  /// [child] centered on the line [y] across the whole width.
+  static Widget _centeredAt({
+    required Key key,
+    required double y,
+    required Widget child,
+  }) {
+    return Positioned(
+      key: key,
+      left: 0,
+      right: 0,
+      top: y,
+      child: FractionalTranslation(
+        translation: const Offset(0, -0.5),
+        child: Center(child: child),
+      ),
+    );
+  }
+
+  static Widget _blurred({required double sigma, required Widget child}) {
+    if (sigma < 0.05) return child;
+    return ImageFiltered(
+      imageFilter: ImageFilter.blur(
+        sigmaX: sigma,
+        sigmaY: sigma,
+        tileMode: TileMode.decal,
+      ),
+      child: child,
+    );
+  }
+}
+
+TextStyle _textStyle(BuildContext context, double size, FontWeight weight) =>
+    TextStyle(
+      fontSize: size,
+      fontWeight: weight,
+      color: context.pomo.textSecondary,
+    );
+
+/// Fades [child] and lets it take touches only when [enabled].
+class _Fade extends StatelessWidget {
+  const _Fade({
+    required this.opacity,
+    required this.enabled,
+    required this.child,
+  });
+
+  final double opacity;
+  final bool enabled;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      ignoring: !enabled,
+      child: Opacity(opacity: opacity, child: child),
+    );
+  }
+}
+
+/// The tomato pile behind the timer. It falls away off the bottom when a
+/// cycle starts and rises back when the timer is idle again.
+class _PileLayer extends StatelessWidget {
+  const _PileLayer({required this.run, required this.child});
+
+  final Animation<double> run;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: run,
+      builder: (context, child) {
+        final shift = Curves.easeInCubic.transform(
+          math.min(1.0, run.value / 0.65),
+        );
+        return Offstage(
+          offstage: shift >= 1,
+          child: FractionalTranslation(
+            translation: Offset(0, shift),
+            child: child,
+          ),
+        );
+      },
+      child: child,
     );
   }
 }
@@ -96,7 +511,8 @@ class _Background extends StatelessWidget {
       TimerPhase.focusDone => [c.doneBg, c.doneBg, c.doneBg],
     };
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 500),
+      duration: const Duration(milliseconds: 600),
+      curve: Curves.easeInOut,
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -110,127 +526,62 @@ class _Background extends StatelessWidget {
   }
 }
 
-// Idle ----------------------------------------------------------------------
+// Under the digits ------------------------------------------------------------
 
-class _IdleView extends StatelessWidget {
-  const _IdleView({super.key, required this.timer, required this.scale});
+class _IdleDetails extends StatelessWidget {
+  const _IdleDetails({required this.timer, required this.scale});
 
   final TimerController timer;
   final double scale;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.pomo;
     final state = timer.state;
-    final task = timer.task;
     final s = scale;
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        _TopBar(
-          onSettings: () => TimerScreen.comingSoon(context, 'Cài đặt'),
-          onCalendar: () => TimerScreen.comingSoon(context, 'Lịch và thống kê'),
+        _TaskChip(
+          task: timer.task,
+          scale: s,
+          onTap: () => showTaskPicker(context),
         ),
-        Expanded(
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _Digits(
-                    formatClock(Duration(minutes: task.focusMinutes)),
-                    scale: s,
-                  ),
-                  SizedBox(height: 6 * s),
-                  _TaskChip(
-                    task: task,
-                    scale: s,
-                    onTap: () => showTaskPicker(context),
-                  ),
-                  if (state.totalCycles > 1) ...[
-                    SizedBox(height: 14 * s),
-                    _CycleLine(
-                      text: 'Cycle ${state.cycle}/${state.totalCycles}',
-                      dots: CycleDots(
-                        total: state.totalCycles,
-                        done: state.cycle - 1,
-                        current: state.cycle,
-                        size: 10 * s,
-                      ),
-                      scale: s,
-                    ),
-                  ],
-                  if (state.restJustEnded) ...[
-                    SizedBox(height: 12 * s),
-                    _Banner('Hết giờ nghỉ · sẵn sàng chưa?', scale: s),
-                  ],
-                  SizedBox(height: 26 * s),
-                  TomatoMascot(size: 180 * s),
-                  SizedBox(height: 24 * s),
-                  _Pill(
-                    label: 'Bắt đầu',
-                    onPressed: timer.start,
-                    scale: s,
-                    primary: true,
-                  ),
-                  if (state.cycle > 1) ...[
-                    SizedBox(height: 4 * s),
-                    TextButton(
-                      onPressed: timer.finish,
-                      child: Text(
-                        'Về cycle 1',
-                        style: TextStyle(
-                          fontSize: 14 * s,
-                          fontWeight: FontWeight.w700,
-                          color: c.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
+        if (state.totalCycles > 1) ...[
+          SizedBox(height: 12 * s),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CycleDots(
+                total: state.totalCycles,
+                done: state.cycle - 1,
+                current: state.cycle,
+                size: 10 * s,
               ),
-            ),
+              SizedBox(width: 10 * s),
+              Text(
+                'Cycle ${state.cycle}/${state.totalCycles}',
+                style: _textStyle(context, 14 * s, FontWeight.w700),
+              ),
+            ],
           ),
-        ),
-        TodaySummary(scale: s),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10, top: 4),
-          child: Text(
-            BuildInfo.label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: c.textSecondary.withValues(alpha: 0.8),
-            ),
-          ),
-        ),
+        ],
+        if (state.restJustEnded) ...[
+          SizedBox(height: 12 * s),
+          _Banner('Hết giờ nghỉ · sẵn sàng chưa?', scale: s),
+        ],
       ],
     );
   }
 }
 
-// Focus ---------------------------------------------------------------------
-
-class _FocusView extends StatelessWidget {
-  const _FocusView({super.key, required this.timer, required this.scale});
+class _FocusDetails extends StatelessWidget {
+  const _FocusDetails({required this.timer, required this.scale});
 
   final TimerController timer;
   final double scale;
 
-  void _stop(BuildContext context) {
-    final saved = timer.stopFocus();
-    if (!saved) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(content: Text('Chưa đủ 1 phút nên không lưu')),
-        );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final c = context.pomo;
     final state = timer.state;
     final s = scale;
     final info = [
@@ -238,49 +589,85 @@ class _FocusView extends StatelessWidget {
       if (state.totalCycles > 1) 'cycle ${state.cycle}/${state.totalCycles}',
       if (state.extending) 'thêm giờ',
     ].join(' · ');
-    return HoldToStop(
-      label: 'Giữ để dừng',
-      scale: s,
-      onStop: () => _stop(context),
-      child: Center(
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _Digits(formatClock(timer.remaining), scale: s * 1.15),
-              SizedBox(height: 10 * s),
-              Text(
-                info,
-                style: TextStyle(
-                  fontSize: 17 * s,
-                  fontWeight: FontWeight.w700,
-                  color: c.textSecondary,
-                ),
-              ),
-              if (state.totalCycles > 1) ...[
-                SizedBox(height: 14 * s),
-                CycleDots(
-                  total: state.totalCycles,
-                  done: state.cycle - 1,
-                  current: state.cycle,
-                  size: 10 * s,
-                ),
-              ],
-            ],
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 24 * s),
+          child: Text(
+            info,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: _textStyle(context, 17 * s, FontWeight.w700),
           ),
         ),
-      ),
+        if (state.totalCycles > 1) ...[
+          SizedBox(height: 14 * s),
+          CycleDots(
+            total: state.totalCycles,
+            done: state.cycle - 1,
+            current: state.cycle,
+            size: 10 * s,
+          ),
+        ],
+      ],
     );
   }
 }
 
-// Good job ------------------------------------------------------------------
-
-class _DoneView extends StatelessWidget {
-  const _DoneView({super.key, required this.timer, required this.scale});
+class _RestDetails extends StatelessWidget {
+  const _RestDetails({required this.timer, required this.scale});
 
   final TimerController timer;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = timer.state;
+    final s = scale;
+    final next = state.isLastCycle
+        ? 'Hết chuỗi · ${timer.task.name}'
+        : 'Tiếp theo: cycle ${state.cycle + 1}/${state.totalCycles} · '
+              '${timer.task.name}';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 24 * s),
+          child: Text(
+            next,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: _textStyle(context, 16 * s, FontWeight.w700),
+          ),
+        ),
+        if (state.totalCycles > 1) ...[
+          SizedBox(height: 14 * s),
+          CycleDots(
+            total: state.totalCycles,
+            done: state.cycle,
+            current: state.isLastCycle ? null : state.cycle + 1,
+            size: 10 * s,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+// Good job ----------------------------------------------------------------------
+
+class _DoneCard extends StatelessWidget {
+  const _DoneCard({
+    required this.timer,
+    required this.size,
+    required this.scale,
+  });
+
+  final TimerController timer;
+  final Size size;
   final double scale;
 
   @override
@@ -318,194 +705,107 @@ class _DoneView extends StatelessWidget {
         ? 'Xong cycle ${state.cycle}/${state.totalCycles} · ${task.name}'
         : 'Xong · ${task.name}';
 
+    final wide = size.width >= 560 && size.width > size.height * 1.05;
+    final art = math.min(
+      wide
+          ? size.height * 0.56
+          : math.min(size.width * 0.62, size.height * 0.36),
+      300 * s,
+    );
+    final artCard = Container(
+      width: art,
+      height: art,
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: BorderRadius.circular(art * 0.13),
+        border: Border.all(color: c.cardBorder, width: 6 * s),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0x245E534A),
+            blurRadius: 24 * s,
+            offset: Offset(0, 10 * s),
+          ),
+        ],
+      ),
+      child: Center(child: TomatoMascot(size: art * 0.86, cheer: true)),
+    );
+
+    final align = wide ? CrossAxisAlignment.start : CrossAxisAlignment.center;
+    final words = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: align,
+      children: [
+        Text(
+          last && state.totalCycles > 1 ? 'Xong cả chuỗi!' : 'Làm tốt lắm!',
+          style: TextStyle(
+            fontSize: 34 * s,
+            fontWeight: FontWeight.w900,
+            color: c.textPrimary,
+          ),
+        ),
+        SizedBox(height: 6 * s),
+        Text(subtitle, style: _textStyle(context, 16 * s, FontWeight.w700)),
+        if (state.totalCycles > 1) ...[
+          SizedBox(height: 14 * s),
+          CycleDots(total: state.totalCycles, done: state.cycle, size: 10 * s),
+        ],
+        SizedBox(height: 26 * s),
+        _Pill(
+          label: primary,
+          onPressed: onPrimary,
+          scale: s,
+          primary: true,
+          minWidth: 240,
+        ),
+        SizedBox(height: 12 * s),
+        _Pill(
+          label: '+5 phút',
+          onPressed: timer.extend,
+          scale: s,
+          minWidth: 240,
+        ),
+        if (tertiary != null) ...[
+          SizedBox(height: 6 * s),
+          TextButton(
+            onPressed: onTertiary,
+            child: Text(
+              tertiary,
+              style: _textStyle(context, 15 * s, FontWeight.w700),
+            ),
+          ),
+        ],
+      ],
+    );
+
     return Center(
       child: FittedBox(
         fit: BoxFit.scaleDown,
         child: Padding(
           padding: EdgeInsets.all(24 * s),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TomatoMascot(size: 170 * s),
-              SizedBox(height: 18 * s),
-              Text(
-                last && state.totalCycles > 1
-                    ? 'Xong cả chuỗi!'
-                    : 'Làm tốt lắm!',
-                style: TextStyle(
-                  fontSize: 34 * s,
-                  fontWeight: FontWeight.w900,
-                  color: c.textPrimary,
-                ),
-              ),
-              SizedBox(height: 6 * s),
-              Text(
-                subtitle,
-                style: TextStyle(
-                  fontSize: 16 * s,
-                  fontWeight: FontWeight.w700,
-                  color: c.textSecondary,
-                ),
-              ),
-              if (state.totalCycles > 1) ...[
-                SizedBox(height: 14 * s),
-                CycleDots(
-                  total: state.totalCycles,
-                  done: state.cycle,
-                  size: 10 * s,
-                ),
-              ],
-              SizedBox(height: 28 * s),
-              _Pill(
-                label: primary,
-                onPressed: onPrimary,
-                scale: s,
-                primary: true,
-              ),
-              SizedBox(height: 12 * s),
-              _Pill(label: '+5 phút', onPressed: timer.extend, scale: s),
-              if (tertiary != null) ...[
-                SizedBox(height: 6 * s),
-                TextButton(
-                  onPressed: onTertiary,
-                  child: Text(
-                    tertiary,
-                    style: TextStyle(
-                      fontSize: 15 * s,
-                      fontWeight: FontWeight.w700,
-                      color: c.textSecondary,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// Break ---------------------------------------------------------------------
-
-class _RestView extends StatelessWidget {
-  const _RestView({super.key, required this.timer, required this.scale});
-
-  final TimerController timer;
-  final double scale;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.pomo;
-    final state = timer.state;
-    final s = scale;
-    final next = state.isLastCycle
-        ? 'Hết chuỗi · ${timer.task.name}'
-        : 'Tiếp theo: cycle ${state.cycle + 1}/${state.totalCycles} · '
-              '${timer.task.name}';
-    return Column(
-      children: [
-        Expanded(
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    state.restKind == RestKind.long ? 'Nghỉ dài' : 'Nghỉ ngắn',
-                    style: TextStyle(
-                      fontSize: 20 * s,
-                      fontWeight: FontWeight.w800,
-                      color: c.textSecondary,
-                    ),
-                  ),
-                  SizedBox(height: 4 * s),
-                  _Digits(formatClock(timer.remaining), scale: s * 1.15),
-                  SizedBox(height: 10 * s),
-                  Text(
-                    next,
-                    style: TextStyle(
-                      fontSize: 16 * s,
-                      fontWeight: FontWeight.w700,
-                      color: c.textSecondary,
-                    ),
-                  ),
-                  if (state.totalCycles > 1) ...[
-                    SizedBox(height: 14 * s),
-                    CycleDots(
-                      total: state.totalCycles,
-                      done: state.cycle,
-                      current: state.isLastCycle ? null : state.cycle + 1,
-                      size: 10 * s,
-                    ),
+          child: wide
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    artCard,
+                    SizedBox(width: 44 * s),
+                    words,
                   ],
-                ],
-              ),
-            ),
-          ),
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    artCard,
+                    SizedBox(height: 26 * s),
+                    words,
+                  ],
+                ),
         ),
-        _Pill(label: 'Dừng nghỉ', onPressed: timer.stopRest, scale: s),
-        SizedBox(height: 36 * s),
-      ],
-    );
-  }
-}
-
-// Pieces --------------------------------------------------------------------
-
-class _Digits extends StatelessWidget {
-  const _Digits(this.text, {required this.scale});
-
-  final String text;
-  final double scale;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: TextStyle(
-        fontSize: 96 * scale,
-        fontWeight: FontWeight.w800,
-        height: 1.05,
-        letterSpacing: -1.5 * scale,
-        color: context.pomo.textPrimary,
-        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
   }
 }
 
-class _CycleLine extends StatelessWidget {
-  const _CycleLine({
-    required this.text,
-    required this.dots,
-    required this.scale,
-  });
-
-  final String text;
-  final Widget dots;
-  final double scale;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        dots,
-        SizedBox(width: 10 * scale),
-        Text(
-          text,
-          style: TextStyle(
-            fontSize: 14 * scale,
-            fontWeight: FontWeight.w700,
-            color: context.pomo.textSecondary,
-          ),
-        ),
-      ],
-    );
-  }
-}
+// Pieces ------------------------------------------------------------------------
 
 class _Banner extends StatelessWidget {
   const _Banner(this.text, {required this.scale});
@@ -542,12 +842,14 @@ class _Pill extends StatelessWidget {
     required this.onPressed,
     required this.scale,
     this.primary = false,
+    this.minWidth = 200,
   });
 
   final String label;
   final VoidCallback onPressed;
   final double scale;
   final bool primary;
+  final double minWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -557,7 +859,7 @@ class _Pill extends StatelessWidget {
       style: FilledButton.styleFrom(
         backgroundColor: primary ? c.buttonPrimary : c.pill,
         foregroundColor: primary ? c.onButtonPrimary : c.textPrimary,
-        minimumSize: Size(200 * scale, 56 * scale),
+        minimumSize: Size(minWidth * scale, 56 * scale),
         padding: EdgeInsets.symmetric(horizontal: 32 * scale),
         shape: const StadiumBorder(),
         textStyle: TextStyle(
@@ -572,10 +874,11 @@ class _Pill extends StatelessWidget {
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.onSettings, required this.onCalendar});
+  const _TopBar({this.onSettings, this.onSummary, this.onCalendar});
 
-  final VoidCallback onSettings;
-  final VoidCallback onCalendar;
+  final VoidCallback? onSettings;
+  final VoidCallback? onSummary;
+  final VoidCallback? onCalendar;
 
   @override
   Widget build(BuildContext context) {
@@ -583,25 +886,37 @@ class _TopBar extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: Row(
         children: [
-          _RoundIconButton(
-            icon: Icons.menu_rounded,
-            tooltip: 'Cài đặt',
-            onPressed: onSettings,
-          ),
+          if (onSettings != null)
+            RoundIconButton(
+              icon: Icons.menu_rounded,
+              tooltip: 'Cài đặt',
+              onPressed: onSettings!,
+            ),
           const Spacer(),
-          _RoundIconButton(
-            icon: Icons.calendar_month_rounded,
-            tooltip: 'Lịch',
-            onPressed: onCalendar,
-          ),
+          if (onSummary != null)
+            RoundIconButton(
+              icon: Icons.insights_rounded,
+              tooltip: 'Thống kê',
+              onPressed: onSummary!,
+            ),
+          if (onCalendar != null) ...[
+            const SizedBox(width: 10),
+            RoundIconButton(
+              icon: Icons.calendar_month_rounded,
+              tooltip: 'Lịch',
+              onPressed: onCalendar!,
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
-class _RoundIconButton extends StatelessWidget {
-  const _RoundIconButton({
+/// A round button with a soft fill, for the top corners of a screen.
+class RoundIconButton extends StatelessWidget {
+  const RoundIconButton({
+    super.key,
     required this.icon,
     required this.tooltip,
     required this.onPressed,

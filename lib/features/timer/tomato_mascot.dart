@@ -3,18 +3,29 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../theme/tokens.dart';
+import '../pile/tomato_art.dart';
 
-/// Our own tomato character, drawn in code (no image assets).
+/// Our tomato character standing on its own: the start screen, errors and
+/// the "good job" card. The same art as the tomatoes in the pile.
 ///
 /// Idles with a soft squash-and-stretch "breath" and blinks now and then.
-/// Stays still when the system asks for reduced motion.
+/// [cheer] raises its arms among confetti. Stays still when the system asks
+/// for reduced motion.
 class TomatoMascot extends StatefulWidget {
-  const TomatoMascot({super.key, this.size = 160, this.sad = false});
+  const TomatoMascot({
+    super.key,
+    this.size = 160,
+    this.sad = false,
+    this.cheer = false,
+  });
 
   final double size;
 
-  /// Yellow, used for abandoned sessions (Phase 1).
+  /// Yellow and worried (a stopped session, an error).
   final bool sad;
+
+  /// Arms up, with confetti: a finished focus session.
+  final bool cheer;
 
   @override
   State<TomatoMascot> createState() => _TomatoMascotState();
@@ -63,7 +74,7 @@ class _TomatoMascotState extends State<TomatoMascot>
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: 'Cà chua',
+      label: widget.sad ? 'Cà chua buồn' : 'Cà chua',
       image: true,
       child: SizedBox.square(
         dimension: widget.size,
@@ -72,10 +83,11 @@ class _TomatoMascotState extends State<TomatoMascot>
           builder: (context, _) {
             final t = _controller.value;
             return CustomPaint(
-              painter: TomatoPainter(
+              painter: MascotPainter(
                 breath: TomatoMascot.breathAt(t),
                 blink: TomatoMascot.blinkAt(t),
                 sad: widget.sad,
+                cheer: widget.cheer,
               ),
             );
           },
@@ -85,214 +97,121 @@ class _TomatoMascotState extends State<TomatoMascot>
   }
 }
 
-/// Paints the tomato inside a square of side `size.shortestSide`.
-class TomatoPainter extends CustomPainter {
-  const TomatoPainter({
-    this.breath = 0,
-    this.blink = 0,
-    this.sad = false,
-    this.showFace = true,
+/// Paints the mascot centered in a square of side `size.shortestSide`.
+class MascotPainter extends CustomPainter {
+  const MascotPainter({
+    required this.breath,
+    required this.blink,
+    required this.sad,
+    required this.cheer,
   });
 
   final double breath;
   final double blink;
   final bool sad;
-  final bool showFace;
+  final bool cheer;
+
+  /// Art units across the square (the tomato is 100 wide).
+  double get _span => cheer ? 210 : 124;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final s = size.shortestSide;
-    canvas.save();
-    canvas.translate((size.width - s) / 2, (size.height - s) / 2);
-
-    _drawGroundShadow(canvas, s);
-
-    // Squash and stretch, anchored at the bottom of the body.
-    final anchor = Offset(s * 0.5, s * 0.9);
     canvas
-      ..translate(anchor.dx, anchor.dy)
-      ..scale(1 - 0.02 * breath, 1 + 0.035 * breath)
-      ..translate(-anchor.dx, -anchor.dy);
-
-    _drawBody(canvas, s);
-    _drawCalyx(canvas, s);
-    if (showFace) _drawFace(canvas, s);
-
+      ..save()
+      ..translate(size.width / 2, size.height / 2)
+      ..scale(size.shortestSide / _span);
+    if (cheer) _confetti(canvas);
+    // Squash and stretch, standing on its bottom.
+    canvas
+      ..translate(0, 50)
+      ..scale(1 + 0.03 * breath, 1 - 0.03 * breath)
+      ..translate(0, -50);
+    if (cheer) _arms(canvas);
+    TomatoArt.paint(canvas, sad: sad, blink: blink);
     canvas.restore();
   }
 
-  void _drawGroundShadow(Canvas canvas, double s) {
-    final paint = Paint()
-      ..color = const Color(0x225E534A)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, s * 0.018);
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(s * 0.5, s * 0.915),
-        width: s * (0.66 - 0.04 * breath),
-        height: s * 0.07,
-      ),
-      paint,
-    );
-  }
-
-  static Path bodyPath(double s) {
-    Offset p(double x, double y) => Offset(x * s, y * s);
-    final a = p(0.50, 0.31);
-    return Path()
-      ..moveTo(a.dx, a.dy)
-      ..cubicTo(0.61 * s, 0.245 * s, 0.75 * s, 0.24 * s, 0.85 * s, 0.32 * s)
-      ..cubicTo(0.95 * s, 0.40 * s, 0.975 * s, 0.56 * s, 0.925 * s, 0.68 * s)
-      ..cubicTo(0.855 * s, 0.845 * s, 0.68 * s, 0.905 * s, 0.50 * s, 0.905 * s)
-      ..cubicTo(0.32 * s, 0.905 * s, 0.145 * s, 0.845 * s, 0.075 * s, 0.68 * s)
-      ..cubicTo(0.025 * s, 0.56 * s, 0.05 * s, 0.40 * s, 0.15 * s, 0.32 * s)
-      ..cubicTo(0.25 * s, 0.24 * s, 0.39 * s, 0.245 * s, a.dx, a.dy)
-      ..close();
-  }
-
-  void _drawBody(Canvas canvas, double s) {
-    final body = bodyPath(s);
-    final bounds = body.getBounds();
-    final base = sad ? PomoTokens.tomatoSad : PomoTokens.tomato;
-    final light = sad ? const Color(0xFFFFE28A) : PomoTokens.tomatoLight;
-    final deep = sad ? const Color(0xFFF2B82E) : PomoTokens.tomatoDeep;
-    canvas.drawPath(
-      body,
-      Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(-0.35, -0.4),
-          radius: 0.95,
-          colors: [light, base, deep],
-          stops: const [0.0, 0.55, 1.0],
-        ).createShader(bounds),
-    );
-
-    // Two soft ribs so it reads as a tomato, not a ball.
-    final rib = Paint()
-      ..color = deep.withValues(alpha: 0.28)
+  /// Little arms waving behind the body.
+  void _arms(Canvas canvas) {
+    final ink = Paint()
+      ..color = PomoTokens.textFace
       ..style = PaintingStyle.stroke
-      ..strokeWidth = s * 0.012
+      ..strokeWidth = 5
       ..strokeCap = StrokeCap.round;
-    canvas.drawPath(
-      Path()
-        ..moveTo(s * 0.33, s * 0.33)
-        ..quadraticBezierTo(s * 0.25, s * 0.42, s * 0.24, s * 0.50),
-      rib,
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(s * 0.67, s * 0.33)
-        ..quadraticBezierTo(s * 0.75, s * 0.42, s * 0.76, s * 0.50),
-      rib,
-    );
-
-    // Shine.
-    canvas.save();
-    canvas.translate(s * 0.27, s * 0.43);
-    canvas.rotate(-0.75);
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset.zero, width: s * 0.12, height: s * 0.055),
-      Paint()..color = const Color(0x99FFFFFF),
-    );
-    canvas.restore();
+    final hand = Paint()..color = PomoTokens.textFace;
+    for (final side in [-1.0, 1.0]) {
+      final wave = 0.18 * breath * side;
+      final shoulder = Offset(40 * side, 12);
+      final dir = Offset.fromDirection(
+        (side < 0 ? math.pi + 0.75 : -0.75) + wave,
+      );
+      final elbow = shoulder + dir * 16;
+      final tip =
+          elbow + Offset.fromDirection(dir.direction - 0.35 * side) * 14;
+      canvas
+        ..drawPath(
+          Path()
+            ..moveTo(shoulder.dx, shoulder.dy)
+            ..quadraticBezierTo(elbow.dx, elbow.dy, tip.dx, tip.dy),
+          ink,
+        )
+        ..drawCircle(tip, 4.5, hand);
+    }
   }
 
-  void _drawCalyx(Canvas canvas, double s) {
-    final center = Offset(s * 0.5, s * 0.295);
-    final leafPaint = Paint()..color = PomoTokens.leaf;
-    const leaves = <(double angle, double length, double width)>[
-      (-0.18, 0.20, 0.055),
-      (0.42, 0.15, 0.045),
-      (math.pi + 0.18, 0.20, 0.055),
-      (math.pi - 0.42, 0.15, 0.045),
+  void _confetti(Canvas canvas) {
+    // (x, y, turn, palette index); index -1 is a gold sparkle.
+    const pieces = <(double, double, double, int)>[
+      (-82, -60, 0.5, 0),
+      (-96, -6, -0.7, 2),
+      (-74, 50, 0.9, 4),
+      (-44, -88, -0.3, -1),
+      (6, -96, 0.8, 8),
+      (50, -82, -0.9, 10),
+      (86, -44, 0.3, -1),
+      (96, 10, -0.5, 6),
+      (78, 62, 0.7, 9),
+      (-90, 82, 0.2, -1),
+      (-50, 92, -0.6, 1),
+      (40, 94, 0.4, 2),
+      (92, 88, -0.2, 0),
+      (-62, -30, 1.1, 5),
+      (66, -12, -1.2, 1),
     ];
-    for (final (angle, length, width) in leaves) {
-      canvas.drawPath(_leaf(center, angle, length * s, width * s), leafPaint);
-    }
-
-    // Stem.
-    canvas.drawPath(
-      Path()
-        ..moveTo(center.dx, center.dy)
-        ..quadraticBezierTo(s * 0.50, s * 0.21, s * 0.555, s * 0.175),
-      Paint()
-        ..color = PomoTokens.leafDeep
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = s * 0.038
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawCircle(center, s * 0.032, Paint()..color = PomoTokens.leafDeep);
-  }
-
-  static Path _leaf(Offset base, double angle, double length, double width) {
-    final dir = Offset(math.cos(angle), math.sin(angle));
-    final normal = Offset(-dir.dy, dir.dx);
-    final tip = base + dir * length;
-    final mid = base + dir * (length * 0.45);
-    final c1 = mid + normal * width;
-    final c2 = mid - normal * width;
-    return Path()
-      ..moveTo(base.dx, base.dy)
-      ..quadraticBezierTo(c1.dx, c1.dy, tip.dx, tip.dy)
-      ..quadraticBezierTo(c2.dx, c2.dy, base.dx, base.dy)
-      ..close();
-  }
-
-  void _drawFace(Canvas canvas, double s) {
-    const ink = PomoTokens.textFace;
-
-    // Cheeks.
-    final blush = Paint()..color = PomoTokens.blush.withValues(alpha: 0.55);
-    for (final x in [0.295, 0.705]) {
-      canvas.drawOval(
-        Rect.fromCenter(
-          center: Offset(s * x, s * 0.655),
-          width: s * 0.09,
-          height: s * 0.05,
-        ),
-        blush,
-      );
-    }
-
-    // Eyes.
-    final eyeHeight = s * 0.074 * (1 - 0.85 * blink);
-    for (final x in [0.385, 0.615]) {
-      final c = Offset(s * x, s * 0.58);
-      canvas.drawOval(
-        Rect.fromCenter(center: c, width: s * 0.052, height: eyeHeight),
-        Paint()..color = ink,
-      );
-      if (blink < 0.4) {
-        canvas.drawCircle(
-          c + Offset(s * 0.009, -s * 0.016),
-          s * 0.011,
-          Paint()..color = const Color(0xFFFFFFFF),
+    for (final (x, y, turn, color) in pieces) {
+      canvas
+        ..save()
+        ..translate(x, y)
+        ..rotate(turn + breath * 0.25);
+      if (color < 0) {
+        _sparkle(canvas, 7 + 3 * breath);
+      } else {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(center: Offset.zero, width: 11, height: 5),
+            const Radius.circular(2),
+          ),
+          Paint()..color = PomoTokens.tagPalette[color],
         );
       }
+      canvas.restore();
     }
+  }
 
-    // Mouth: a small smile (a small frown when sad).
-    final smile = sad ? -1.0 : 1.0;
-    canvas.drawPath(
-      Path()
-        ..moveTo(s * 0.465, s * 0.645)
-        ..quadraticBezierTo(
-          s * 0.5,
-          s * (0.645 + 0.035 * smile),
-          s * 0.535,
-          s * 0.645,
-        ),
-      Paint()
-        ..color = ink
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = s * 0.017
-        ..strokeCap = StrokeCap.round,
-    );
+  void _sparkle(Canvas canvas, double r) {
+    final path = Path()..moveTo(0, -r);
+    for (var i = 1; i <= 8; i++) {
+      final a = -math.pi / 2 + i * math.pi / 4;
+      final d = i.isEven ? r : r * 0.3;
+      path.lineTo(math.cos(a) * d, math.sin(a) * d);
+    }
+    canvas.drawPath(path..close(), Paint()..color = PomoTokens.gold);
   }
 
   @override
-  bool shouldRepaint(TomatoPainter old) =>
-      old.breath != breath ||
-      old.blink != blink ||
-      old.sad != sad ||
-      old.showFace != showFace;
+  bool shouldRepaint(MascotPainter oldDelegate) =>
+      oldDelegate.breath != breath ||
+      oldDelegate.blink != blink ||
+      oldDelegate.sad != sad ||
+      oldDelegate.cheer != cheer;
 }

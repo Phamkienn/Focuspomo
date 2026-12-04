@@ -16,6 +16,9 @@ abstract final class PomoTokens {
   static const runningMid = Color(0xFFF9E7D4);
   static const runningBottom = Color(0xFFF9EADC);
   static const doneBg = Color(0xFFFFE8D2); // "Good job" screen
+  static const card = Color(0xFFF4E9D6); // "Good job" art card
+  static const cardBorder = Color(0xFFFBF8F3);
+  static const surface = Color(0xFFFFFFFF); // cards on grouped screens
   static const pillLight = Color(0xFFEFDAC4); // secondary pill ("+5 min")
   static const pillBreak = Color(0xFFE8D8C9); // "Stop break"
 
@@ -46,6 +49,10 @@ abstract final class PomoTokens {
   static const darkPill = Color(0xFF453F4F);
   static const darkHoldTrack = Color(0xFF4A4552);
   static const darkHoldFill = Color(0xFFE6DDE8);
+  static const darkGrouped = Color(0xFF1E1E2A);
+  static const darkSurface = Color(0xFF2A2A36);
+  static const darkCard = Color(0xFF3A3242);
+  static const darkCardBorder = Color(0xFF4A4252);
 
   // Mascot (our own tomato character)
   static const tomato = Color(0xFFFF8F3D);
@@ -55,6 +62,12 @@ abstract final class PomoTokens {
   static const leaf = Color(0xFF24B124);
   static const leafDeep = Color(0xFF1C951C);
   static const blush = Color(0xFFF08A96);
+  static const gold = Color(0xFFF2C344); // sparkles, medals
+
+  // Statistics
+  static const deltaUp = Color(0xFFF08A96);
+  static const deltaDown = Color(0xFFC9C3BE);
+  static const today = Color(0xFFE0574C); // today's chip in the calendar
 
   /// Tag colors, also used by charts. Order matters: new tags take the next one.
   static const tagPalette = <Color>[

@@ -9,6 +9,7 @@ import 'data/kv_store.dart';
 import 'data/pomo_database.dart';
 import 'data/session_repository.dart';
 import 'data/task_repository.dart';
+import 'features/settings/settings_controller.dart';
 import 'features/tasks/tasks_controller.dart';
 import 'features/timer/timer_controller.dart';
 import 'services/timer_alerts.dart';
@@ -19,6 +20,7 @@ class AppServices {
     required this.db,
     required this.clock,
     required this.kv,
+    required this.settings,
     required this.sessions,
     required this.tasks,
     required this.timer,
@@ -35,12 +37,13 @@ class AppServices {
     final tasks = TasksController(taskRepo);
     final sessions = SessionRepository(db, clock);
     final kv = KvStore(db);
+    final settings = SettingsController(kv);
     final timer = TimerController(
       db: db,
       tasks: tasks,
       sessions: sessions,
       kv: kv,
-      alerts: alerts,
+      alerts: SettingsAwareAlerts(alerts, settings),
       clock: clock,
       device: device ?? Platform.operatingSystem,
     );
@@ -48,6 +51,7 @@ class AppServices {
       db: db,
       clock: clock,
       kv: kv,
+      settings: settings,
       sessions: sessions,
       tasks: tasks,
       timer: timer,
@@ -57,6 +61,7 @@ class AppServices {
   final PomoDatabase db;
   final Clock clock;
   final KvStore kv;
+  final SettingsController settings;
   final SessionRepository sessions;
   final TasksController tasks;
   final TimerController timer;
@@ -81,6 +86,7 @@ class AppServices {
     _disposed = true;
     timer.dispose();
     tasks.dispose();
+    settings.dispose();
     db.close();
   }
 }

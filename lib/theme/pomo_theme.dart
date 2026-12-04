@@ -20,6 +20,10 @@ class PomoColors extends ThemeExtension<PomoColors> {
     required this.pill,
     required this.holdTrack,
     required this.holdFill,
+    required this.grouped,
+    required this.surface,
+    required this.card,
+    required this.cardBorder,
   });
 
   final Color bgTop;
@@ -45,6 +49,16 @@ class PomoColors extends ThemeExtension<PomoColors> {
   final Color holdTrack;
   final Color holdFill;
 
+  /// Background of the statistics, calendar and settings screens.
+  final Color grouped;
+
+  /// Cards on [grouped].
+  final Color surface;
+
+  /// "Good job" art card and its border.
+  final Color card;
+  final Color cardBorder;
+
   static const light = PomoColors(
     bgTop: PomoTokens.bgTop,
     bgBottom: PomoTokens.bgBottom,
@@ -60,6 +74,10 @@ class PomoColors extends ThemeExtension<PomoColors> {
     pill: PomoTokens.pillLight,
     holdTrack: PomoTokens.holdTrack,
     holdFill: PomoTokens.holdFill,
+    grouped: PomoTokens.bgGrouped,
+    surface: PomoTokens.surface,
+    card: PomoTokens.card,
+    cardBorder: PomoTokens.cardBorder,
   );
 
   static const dark = PomoColors(
@@ -77,6 +95,10 @@ class PomoColors extends ThemeExtension<PomoColors> {
     pill: PomoTokens.darkPill,
     holdTrack: PomoTokens.darkHoldTrack,
     holdFill: PomoTokens.darkHoldFill,
+    grouped: PomoTokens.darkGrouped,
+    surface: PomoTokens.darkSurface,
+    card: PomoTokens.darkCard,
+    cardBorder: PomoTokens.darkCardBorder,
   );
 
   @override
@@ -95,6 +117,10 @@ class PomoColors extends ThemeExtension<PomoColors> {
     Color? pill,
     Color? holdTrack,
     Color? holdFill,
+    Color? grouped,
+    Color? surface,
+    Color? card,
+    Color? cardBorder,
   }) {
     return PomoColors(
       bgTop: bgTop ?? this.bgTop,
@@ -111,6 +137,10 @@ class PomoColors extends ThemeExtension<PomoColors> {
       pill: pill ?? this.pill,
       holdTrack: holdTrack ?? this.holdTrack,
       holdFill: holdFill ?? this.holdFill,
+      grouped: grouped ?? this.grouped,
+      surface: surface ?? this.surface,
+      card: card ?? this.card,
+      cardBorder: cardBorder ?? this.cardBorder,
     );
   }
 
@@ -132,6 +162,10 @@ class PomoColors extends ThemeExtension<PomoColors> {
       pill: Color.lerp(pill, other.pill, t)!,
       holdTrack: Color.lerp(holdTrack, other.holdTrack, t)!,
       holdFill: Color.lerp(holdFill, other.holdFill, t)!,
+      grouped: Color.lerp(grouped, other.grouped, t)!,
+      surface: Color.lerp(surface, other.surface, t)!,
+      card: Color.lerp(card, other.card, t)!,
+      cardBorder: Color.lerp(cardBorder, other.cardBorder, t)!,
     );
   }
 }
