@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release-tag:
-        description: Also attach the .ipa to this existing release (optional), e.g. v0.1.0
+        description: Also attach the .ipa to this existing release (optional), e.g. v0.2.0
         required: false
         default: ''
 
