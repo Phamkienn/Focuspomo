@@ -34,7 +34,7 @@ Biết máy đang cài bản nào: dòng chữ nhỏ cuối màn hình, ví dụ
 | Workflow | Chạy khi | Kết quả |
 |---|---|---|
 | **CI** | Mỗi lần push | Quét secret, kiểm tra code, test, build APK (mở lần chạy → mục *Artifacts*) |
-| **Release** | Push tag `v*`, ví dụ `v0.1.0` | APK + bản Windows → mục **Releases** |
+| **Release** | Bấm tay: tab **Actions** → **Release** → **Run workflow** → gõ phiên bản, ví dụ `v0.1.0` | APK + bản Windows → mục **Releases** |
 | **Build iPad** | Bấm tay | File `.ipa` (máy macOS tốn quota gấp ~10 lần nên không chạy tự động) |
 
 ## Cấu trúc
