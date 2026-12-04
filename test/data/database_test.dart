@@ -1,0 +1,244 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pomo/core/clock.dart';
+import 'package:pomo/data/key_store.dart';
+import 'package:pomo/data/kv_store.dart';
+import 'package:pomo/data/pomo_database.dart';
+import 'package:pomo/data/session_repository.dart';
+import 'package:pomo/data/task_repository.dart';
+import 'package:pomo/domain/focus_session.dart';
+import 'package:pomo/domain/task.dart';
+
+void main() {
+  late Directory dir;
+  late FakeClock clock;
+
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('pomo_db_test');
+    clock = FakeClock(DateTime.utc(2026, 12, 4, 8));
+  });
+
+  tearDown(() => dir.deleteSync(recursive: true));
+
+  File dbFile() => File('${dir.path}/${PomoDatabase.fileName}');
+
+  group('encryption', () {
+    test(
+      'first start makes a random 256-bit key and an encrypted file',
+      () async {
+        final keys = MemoryKeyStore();
+        final db = await PomoDatabase.openIn(dir, keys: keys);
+        addTearDown(db.close);
+
+        expect(keys.key, matches(RegExp(r'^[0-9a-f]{64}$')));
+        final version = db.raw.select('SELECT sqlite3mc_version() AS v').first;
+        expect(version['v'], isA<String>());
+        final cipher = db.raw.select('PRAGMA cipher').first.values.first;
+        expect(cipher, 'chacha20');
+
+        db.raw.execute("INSERT INTO kv VALUES ('secret', 'meet at noon')");
+        db.raw.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+        final bytes = dbFile().readAsBytesSync();
+        expect(
+          ascii.decode(bytes.sublist(0, 15), allowInvalid: true),
+          isNot('SQLite format 3'),
+          reason: 'a plain SQLite file starts with this header',
+        );
+        expect(
+          utf8.decode(bytes, allowMalformed: true),
+          isNot(contains('meet at noon')),
+        );
+      },
+    );
+
+    test('the same key opens the file again', () async {
+      final keys = MemoryKeyStore();
+      final first = await PomoDatabase.openIn(dir, keys: keys);
+      KvStore(first).set('hello', 'world');
+      first.close();
+
+      final again = await PomoDatabase.openIn(dir, keys: keys);
+      addTearDown(again.close);
+      expect(KvStore(again).get('hello'), 'world');
+    });
+
+    test('a wrong key is refused', () async {
+      final keys = MemoryKeyStore();
+      (await PomoDatabase.openIn(dir, keys: keys)).close();
+
+      final wrong = MemoryKeyStore('0' * 64);
+      expect(
+        () => PomoDatabase.openIn(dir, keys: wrong),
+        throwsA(isA<DatabaseLockedException>()),
+      );
+    });
+
+    test('a lost key is reported, never replaced silently', () async {
+      (await PomoDatabase.openIn(dir, keys: MemoryKeyStore())).close();
+
+      final empty = MemoryKeyStore();
+      await expectLater(
+        PomoDatabase.openIn(dir, keys: empty),
+        throwsA(isA<DatabaseLockedException>()),
+      );
+      expect(empty.key, isNull, reason: 'no new key over old data');
+    });
+
+    test('a locked file can be set aside to start over', () async {
+      (await PomoDatabase.openIn(dir, keys: MemoryKeyStore())).close();
+      final moved = PomoDatabase.setAside(dir, clock.now());
+      expect(File(moved).existsSync(), isTrue);
+      expect(dbFile().existsSync(), isFalse);
+
+      final keys = MemoryKeyStore();
+      final fresh = await PomoDatabase.openIn(dir, keys: keys);
+      addTearDown(fresh.close);
+      expect(keys.key, isNotNull);
+    });
+
+    test('keys that are not 64 hex characters are rejected', () {
+      expect(
+        () => PomoDatabase.open(dbFile().path, "abc'; DROP TABLE kv; --"),
+        throwsArgumentError,
+      );
+    });
+
+    test('a file from a newer app version is not touched', () async {
+      final keys = MemoryKeyStore();
+      final db = await PomoDatabase.openIn(dir, keys: keys);
+      db.raw.userVersion = PomoDatabase.schemaVersion + 1;
+      db.close();
+      expect(
+        () => PomoDatabase.openIn(dir, keys: keys),
+        throwsA(isA<StateError>()),
+      );
+    });
+  });
+
+  group('repositories', () {
+    late PomoDatabase db;
+    late TaskRepository tasks;
+    late SessionRepository sessions;
+
+    setUp(() async {
+      db = await PomoDatabase.openIn(dir, keys: MemoryKeyStore());
+      tasks = TaskRepository(db, clock);
+      sessions = SessionRepository(db, clock);
+    });
+
+    tearDown(() => db.close());
+
+    test('first start has two example tasks, only once', () {
+      tasks
+        ..seedIfEmpty()
+        ..seedIfEmpty();
+      expect(tasks.all().map((t) => t.toString()), [
+        'PomoTask(Học tập, 25m x 4)',
+        'PomoTask(Đọc, 15m x 2)',
+      ]);
+    });
+
+    test('tasks are created, edited, ordered and archived', () {
+      final a = tasks.create(
+        const PomoTask(id: '', name: '  TOEIC  ', colorValue: 1, cycles: 99),
+      );
+      final b = tasks.create(
+        const PomoTask(id: '', name: 'Vocabulary', colorValue: 2),
+      );
+      expect(a.id, hasLength(32));
+      expect(a.name, 'TOEIC', reason: 'trimmed');
+      expect(a.cycles, PomoTask.maxCycles, reason: 'clamped');
+      expect(tasks.all().map((t) => t.name), ['TOEIC', 'Vocabulary']);
+
+      tasks.save(a.copyWith(focusMinutes: 40, examMode: true));
+      expect(tasks.byId(a.id)!.focusMinutes, 40);
+      expect(tasks.byId(a.id)!.examMode, isTrue);
+
+      tasks.reorder([b.id, a.id]);
+      expect(tasks.all().map((t) => t.name), ['Vocabulary', 'TOEIC']);
+
+      tasks.archive(b.id);
+      expect(tasks.all().map((t) => t.name), ['TOEIC']);
+      expect(tasks.byId(b.id)?.name, 'Vocabulary', reason: 'still found');
+    });
+
+    FocusSession session(String id, DateTime start, {int minutes = 25}) =>
+        FocusSession(
+          id: id,
+          taskId: 't1',
+          taskName: 'Học tập',
+          taskColor: 0xFF029E4D,
+          start: start,
+          end: start.add(Duration(minutes: minutes)),
+          plannedSeconds: 25 * 60,
+          focusedSeconds: minutes * 60,
+          result: minutes == 25
+              ? SessionResult.completed
+              : SessionResult.stopped,
+          cycle: 1,
+          totalCycles: 4,
+          device: 'test',
+        );
+
+    test('sessions are saved once, extended and found by day', () {
+      final day = DateTime.utc(2026, 12, 4);
+      final s1 = session('a', day.add(const Duration(hours: 8)));
+      sessions
+        ..add(s1)
+        ..add(s1.copyWith(focusedSeconds: 1))
+        ..add(session('b', day.add(const Duration(hours: 9)), minutes: 10))
+        ..add(session('c', day.add(const Duration(hours: 30))));
+      expect(sessions.byId('a'), s1, reason: 'second add ignored');
+
+      sessions.extend(
+        'a',
+        newEnd: s1.end.add(const Duration(minutes: 5)),
+        addedSeconds: 300,
+      );
+      final extended = sessions.byId('a')!;
+      expect(extended.focusedSeconds, 30 * 60);
+      expect(extended.end, s1.end.add(const Duration(minutes: 5)));
+
+      final today = sessions.between(day, day.add(const Duration(days: 1)));
+      expect(today.map((s) => s.id), ['a', 'b']);
+      expect(today[1].result, SessionResult.stopped);
+      expect(
+        sessions.focusedSecondsBetween(day, day.add(const Duration(days: 1))),
+        40 * 60,
+      );
+
+      sessions.delete('b');
+      expect(sessions.byId('b'), isNull);
+      expect(
+        sessions.between(day, day.add(const Duration(days: 1))),
+        hasLength(1),
+      );
+    });
+
+    test('settings store text and JSON', () {
+      final kv = KvStore(db)
+        ..set('theme', 'dark')
+        ..setJson('timer', {'phase': 'idle', 'cycle': 2});
+      expect(kv.get('theme'), 'dark');
+      expect(kv.getJson('timer'), {'phase': 'idle', 'cycle': 2});
+      kv
+        ..set('broken', '{not json')
+        ..remove('theme');
+      expect(kv.getJson('broken'), isNull);
+      expect(kv.get('theme'), isNull);
+    });
+
+    test('a failed transaction leaves nothing behind', () {
+      expect(
+        () => db.transaction(() {
+          KvStore(db).set('half', 'done');
+          throw StateError('boom');
+        }),
+        throwsStateError,
+      );
+      expect(KvStore(db).get('half'), isNull);
+    });
+  });
+}

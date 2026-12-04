@@ -12,7 +12,19 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_secure_storage: ^11.2.0
   material_ui: ^1.5.0
+  path_provider: ^2.1.6
+  sqlite3: ^3.9.2
+
+# SQLite3MultipleCiphers instead of plain SQLite: the local database is
+# encrypted (ChaCha20-Poly1305). The key never leaves the device's secure
+# storage. Binaries come from the sqlite3 package's GitHub release and are
+# checked against sha256 hashes pinned inside the package.
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlite3mc
 
 dev_dependencies:
   flutter_test:
