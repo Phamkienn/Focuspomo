@@ -52,7 +52,8 @@ class Win32WindowsApi implements WindowsApi {
 
   @override
   void minimize(int handle) {
-    ShowWindow(HWND(Pointer.fromAddress(handle)), SW_MINIMIZE);
+    // Async: a frozen program's window must not freeze Pomo too.
+    ShowWindowAsync(HWND(Pointer.fromAddress(handle)), SW_MINIMIZE);
   }
 
   @override

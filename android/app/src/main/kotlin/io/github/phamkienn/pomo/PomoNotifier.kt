@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 
 /**
  * Timer notifications, without any library:
@@ -18,10 +19,21 @@ import android.os.Build
  *   the "time's up" notification even if the app was closed.
  *
  * Everything stays on the device; the app has no internet permission.
+ * The texts never name the task (see timer_controller.dart), so they are
+ * safe to show in full on the lock screen.
  */
 object PomoNotifier {
     const val CHANNEL_DONE = "timer_done"
-    const val CHANNEL_RUNNING = "timer_running"
+    /**
+     * The countdown. v0.5.0 and older used "timer_running" at low
+     * importance, which Samsung and Android hide from the lock screen;
+     * a channel's importance cannot change, so this is a new one.
+     */
+    const val CHANNEL_RUNNING = "timer_countdown"
+    private const val OLD_CHANNEL_RUNNING = "timer_running"
+
+    /** Android 16 Live Updates (status bar chip, lock screen); API 36.1. */
+    private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
     const val EXTRA_TITLE = "title"
     const val EXTRA_BODY = "body"
     const val EXTRA_KIND = "kind"
@@ -56,11 +68,18 @@ object PomoNotifier {
                     enableVibration(true)
                 },
         )
+        manager.deleteNotificationChannel(OLD_CHANNEL_RUNNING)
+        // Default importance, so the lock screen shows it, but silent:
+        // no sound, no vibration, no pop-up.
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_RUNNING, "Đang chạy", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_RUNNING, "Đếm ngược", NotificationManager.IMPORTANCE_DEFAULT)
                 .apply {
-                    description = "Thời gian còn lại của cycle hoặc giờ nghỉ"
+                    description = "Thời gian còn lại, cả trên màn hình khoá"
+                    setSound(null, null)
+                    enableVibration(false)
+                    enableLights(false)
                     setShowBadge(false)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 },
         )
     }
@@ -108,14 +127,7 @@ object PomoNotifier {
             .setContentIntent(openApp(context))
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_ALARM)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(
-                builder(context, CHANNEL_DONE)
-                    .setSmallIcon(R.drawable.ic_stat_pomo)
-                    .setContentTitle("Pomo")
-                    .setContentText("Hết giờ tạm dừng")
-                    .build(),
-            )
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
         if (Build.VERSION.SDK_INT < 26) {
             @Suppress("DEPRECATION")
             builder.setPriority(Notification.PRIORITY_HIGH)
@@ -143,22 +155,16 @@ object PomoNotifier {
             .setWhen(endMs)
             .setUsesChronometer(countdown)
             .setChronometerCountDown(true)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(
-                // Lock screen: the countdown, but not the task name.
-                builder(context, CHANNEL_RUNNING)
-                    .setSmallIcon(R.drawable.ic_stat_pomo)
-                    .setContentTitle("Pomo")
-                    .setContentText(if (countdown) "Đang chạy" else "Tạm dừng")
-                    .setShowWhen(countdown)
-                    .setWhen(endMs)
-                    .setUsesChronometer(countdown)
-                    .setChronometerCountDown(true)
-                    .build(),
-            )
+            // Shown in full on the lock screen: phase, cycle and time left.
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            // Android 16+: ask to be a Live Update (the countdown as a chip
+            // in the status bar and at the top of the lock screen). Older
+            // versions ignore the extra; the user can turn it off.
+            .addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
         if (Build.VERSION.SDK_INT < 26) {
             @Suppress("DEPRECATION")
-            builder.setPriority(Notification.PRIORITY_LOW)
+            builder.setPriority(Notification.PRIORITY_DEFAULT)
         }
         post(context, ID_RUNNING, builder.build())
     }
@@ -174,14 +180,7 @@ object PomoNotifier {
             .setContentIntent(openApp(context))
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_ALARM)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(
-                builder(context, CHANNEL_DONE)
-                    .setSmallIcon(R.drawable.ic_stat_pomo)
-                    .setContentTitle("Pomo")
-                    .setContentText("Hết giờ")
-                    .build(),
-            )
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
         if (Build.VERSION.SDK_INT < 26) {
             @Suppress("DEPRECATION")
             builder.setPriority(Notification.PRIORITY_HIGH)

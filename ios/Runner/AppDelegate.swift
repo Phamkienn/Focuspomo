@@ -54,9 +54,9 @@ final class PomoScreenPlugin: NSObject, FlutterPlugin {
 
 /// Timer alerts for the "pomo/notify" channel (see lib/services/timer_alerts.dart).
 ///
-/// iOS has no ongoing countdown notification, so only the "time's up" alert
-/// is scheduled, and while a focus is paused, the "pause is over" alert.
-/// Everything stays on the device.
+/// Schedules the "time's up" alert and, while a focus is paused, the "pause
+/// is over" alert. The countdown on the lock screen is a Live Activity
+/// (LockScreenCountdown.swift). Everything stays on the device.
 final class PomoNotifyPlugin: NSObject, FlutterPlugin {
   private static let endId = "pomo.timer.end"
   private static let pauseId = "pomo.timer.pause"
@@ -109,10 +109,16 @@ final class PomoNotifyPlugin: NSObject, FlutterPlugin {
           body: args["pauseBody"] as? String ?? "",
           atMs: pauseMs))
       }
+      if #available(iOS 16.2, *) {
+        LockScreenCountdown.show(LockScreenCountdown.state(from: args, endMs: endMs))
+      }
       result(nil)
     case "cancel":
       center.removePendingNotificationRequests(withIdentifiers: Self.ids)
       center.removeDeliveredNotifications(withIdentifiers: Self.ids)
+      if #available(iOS 16.2, *) {
+        LockScreenCountdown.end()
+      }
       result(nil)
     default:
       result(FlutterMethodNotImplemented)

@@ -15,6 +15,7 @@ class FakeAlerts implements TimerAlerts {
   final calls = <String>[];
   DateTime? end;
   String? runningTitle;
+  String? runningText;
   String? doneTitle;
   String? doneBody;
   PauseAlert? pause;
@@ -36,6 +37,7 @@ class FakeAlerts implements TimerAlerts {
     this.pause = pause;
     this.end = end;
     this.runningTitle = runningTitle;
+    this.runningText = runningText;
     this.doneTitle = doneTitle;
     this.doneBody = doneBody;
   }

@@ -32,6 +32,8 @@ class PomoBlockerService : AccessibilityService() {
         if (pkg == packageName) return
         val session = BlockerStore.active(this) ?: return
         if (pkg !in session.ids) return
+        // Calls, messages, the home screen and the keyboard: never.
+        if (AlwaysAllowed.contains(this, pkg)) return
         // An app opening often sends a few events in a row: one block screen.
         val now = SystemClock.elapsedRealtime()
         if (pkg == lastPackage && now - lastShownAt < 800) return

@@ -13,3 +13,9 @@ android.permission.POST_NOTIFICATIONS
 # older permission covers Android 12 only (maxSdkVersion 32).
 android.permission.USE_EXACT_ALARM
 android.permission.SCHEDULE_EXACT_ALARM
+#
+# Android 16+ Live Updates: the running countdown may be promoted to the
+# status bar chip and the top of the lock screen (v0.5.1). Install-time,
+# no data access; the user can switch it off in the app's notification
+# settings.
+android.permission.POST_PROMOTED_NOTIFICATIONS

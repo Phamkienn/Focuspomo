@@ -12,8 +12,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.provider.Telephony
-import android.telecom.TelecomManager
 import android.view.accessibility.AccessibilityManager
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
@@ -22,8 +20,12 @@ import java.util.concurrent.Executors
 
 /** The "pomo/blocker" channel (see lib/services/app_blocker.dart). */
 class BlockerChannel(private val activity: Activity, messenger: BinaryMessenger) {
+    companion object {
+        /** One background thread for the whole app, not one per screen. */
+        private val worker = Executors.newSingleThreadExecutor()
+    }
+
     private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor()
 
     init {
         MethodChannel(messenger, "pomo/blocker").setMethodCallHandler { call, result ->
@@ -113,7 +115,7 @@ class BlockerChannel(private val activity: Activity, messenger: BinaryMessenger)
             @Suppress("DEPRECATION")
             pm.queryIntentActivities(launcher, 0)
         }
-        val allowed = alwaysAllowed()
+        val allowed = AlwaysAllowed.all(activity)
         val seen = HashSet<String>()
         val apps = ArrayList<Map<String, Any?>>()
         for (info in found) {
@@ -129,31 +131,6 @@ class BlockerChannel(private val activity: Activity, messenger: BinaryMessenger)
             )
         }
         return apps
-    }
-
-    /**
-     * Never blocked: phone, messages, the home screen, the keyboard,
-     * Settings, maps and authenticator apps.
-     */
-    private fun alwaysAllowed(): Set<String> {
-        val set = hashSetOf(
-            "com.android.settings",
-            "com.google.android.apps.maps",
-            "com.google.android.apps.authenticator2",
-            "com.azure.authenticator",
-        )
-        if (Build.VERSION.SDK_INT >= 23) {
-            activity.getSystemService(TelecomManager::class.java)
-                ?.defaultDialerPackage?.let { set.add(it) }
-        }
-        Telephony.Sms.getDefaultSmsPackage(activity)?.let { set.add(it) }
-        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        @Suppress("DEPRECATION")
-        activity.packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)
-            ?.activityInfo?.packageName?.let { set.add(it) }
-        Settings.Secure.getString(activity.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-            ?.substringBefore('/')?.let { set.add(it) }
-        return set
     }
 
     private fun iconPng(drawable: android.graphics.drawable.Drawable): ByteArray? = try {

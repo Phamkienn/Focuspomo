@@ -102,6 +102,44 @@ void main() {
     expect(session.device, 'test');
   });
 
+  test(
+    'notifications never name the task (they show on the lock screen)',
+    () async {
+      final app = await open();
+      final name = app.timer.task.name;
+      final seen = <String?>[];
+      void look() {
+        final a = device.alerts;
+        seen.addAll([
+          a.runningTitle,
+          a.runningText,
+          a.doneTitle,
+          a.doneBody,
+          a.pause?.title,
+          a.pause?.body,
+          a.pause?.runningTitle,
+          a.pause?.runningText,
+        ]);
+      }
+
+      app.timer.start();
+      look();
+      app.timer.pause();
+      look();
+      app.timer.resume();
+      clock.advance(const Duration(minutes: 26));
+      app.timer.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      app.timer.startRest();
+      look();
+      app.settings.update((s) => s.copyWith(autoContinue: true));
+      look();
+      expect(seen.whereType<String>(), isNotEmpty);
+      for (final text in seen.whereType<String>()) {
+        expect(text, isNot(contains(name)));
+      }
+    },
+  );
+
   group('pause', () {
     test('the end alarm waits for the pause; resume moves it', () async {
       final app = await open();
@@ -121,15 +159,15 @@ void main() {
       expect(alerts.pause!.until, now.add(const Duration(minutes: 5)));
       // If nobody comes back, the focus runs on after the pause.
       expect(alerts.end, now.add(const Duration(minutes: 20)));
-      expect(alerts.runningTitle, 'Học tập · tạm dừng');
-      expect(alerts.pause!.runningTitle, 'Học tập');
+      expect(alerts.runningTitle, 'Tạm dừng');
+      expect(alerts.pause!.runningTitle, 'Đang tập trung');
 
       clock.advance(const Duration(minutes: 2));
       app.timer.resume();
       expect(app.timer.state.isPaused, isFalse);
       expect(alerts.pause, isNull);
       expect(alerts.end, clock.now().add(const Duration(minutes: 15)));
-      expect(alerts.runningTitle, 'Học tập');
+      expect(alerts.runningTitle, 'Đang tập trung');
 
       clock.advance(const Duration(minutes: 15));
       app.timer.didChangeAppLifecycleState(AppLifecycleState.resumed);
@@ -198,12 +236,12 @@ void main() {
       final alerts = device.alerts;
       app.settings.update((s) => s.copyWith(autoContinue: true));
       app.timer.start();
-      expect(alerts.doneBody, 'Học tập: xong cycle 1/4. Đang nghỉ ngắn.');
+      expect(alerts.doneBody, 'Xong cycle 1/4. Đang nghỉ ngắn.');
 
       clock.advance(const Duration(minutes: 25));
       app.timer.didChangeAppLifecycleState(AppLifecycleState.resumed);
       expect(app.timer.state.phase, TimerPhase.rest);
-      expect(alerts.doneBody, 'Học tập · cycle 2/4 đã bắt đầu.');
+      expect(alerts.doneBody, 'Cycle 2/4 đã bắt đầu.');
 
       clock.advance(const Duration(minutes: 5));
       app.timer.didChangeAppLifecycleState(AppLifecycleState.resumed);
@@ -215,12 +253,9 @@ void main() {
     test('turning it on mid-focus updates the alert at once', () async {
       final app = await open();
       app.timer.start();
-      expect(device.alerts.doneBody, 'Học tập: xong cycle 1/4. Nghỉ ngắn nhé.');
+      expect(device.alerts.doneBody, 'Xong cycle 1/4. Nghỉ ngắn nhé.');
       app.settings.update((s) => s.copyWith(autoContinue: true));
-      expect(
-        device.alerts.doneBody,
-        'Học tập: xong cycle 1/4. Đang nghỉ ngắn.',
-      );
+      expect(device.alerts.doneBody, 'Xong cycle 1/4. Đang nghỉ ngắn.');
     });
 
     test('a closed app catches up over several cycles', () async {

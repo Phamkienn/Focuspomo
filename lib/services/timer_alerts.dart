@@ -110,7 +110,8 @@ class PlatformTimerAlerts implements TimerAlerts {
     try {
       await _channel.invokeMethod<void>(method, arguments);
     } on PlatformException catch (e) {
-      debugPrint('pomo/notify $method failed: ${e.message}');
+      // Debug builds only: release builds write nothing to the system log.
+      if (kDebugMode) debugPrint('pomo/notify $method failed: ${e.code}');
     } on MissingPluginException {
       // Running somewhere without the native side (e.g. tests).
     }

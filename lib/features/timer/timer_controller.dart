@@ -220,35 +220,37 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(_alerts.cancel());
       return;
     }
+    // No task names: these show on the lock screen (and iPad's Live
+    // Activity), where anyone near the device can read them.
     final t = task;
     final cycle = '${_state.cycle}/${_state.totalCycles}';
     if (_state.phase == TimerPhase.focus) {
       final rest = _engine.restAfter(_state, t);
       final auto = rules.autoContinue;
-      final title = _state.extending ? '${t.name} · thêm giờ' : t.name;
-      final text = 'Đang tập trung · cycle $cycle';
+      final title = _state.extending
+          ? 'Đang tập trung · thêm giờ'
+          : 'Đang tập trung';
+      final text = 'Cycle $cycle';
       unawaited(
         _alerts.schedule(
           end: end,
-          runningTitle: paused ? '$title · tạm dừng' : title,
+          runningTitle: paused ? 'Tạm dừng' : title,
           runningText: paused
               ? 'Tự chạy tiếp lúc ${_clockTime(until)} · cycle $cycle'
               : text,
           doneTitle: 'Hết giờ tập trung',
           doneBody: switch (rest) {
-            RestKind.short when auto =>
-              '${t.name}: xong cycle $cycle. Đang nghỉ ngắn.',
-            RestKind.long when auto =>
-              '${t.name}: xong cycle $cycle. Đang nghỉ dài.',
-            RestKind.short => '${t.name}: xong cycle $cycle. Nghỉ ngắn nhé.',
-            RestKind.long => '${t.name}: xong cycle $cycle. Nghỉ dài nhé.',
-            null => '${t.name}: xong cycle $cycle.',
+            RestKind.short when auto => 'Xong cycle $cycle. Đang nghỉ ngắn.',
+            RestKind.long when auto => 'Xong cycle $cycle. Đang nghỉ dài.',
+            RestKind.short => 'Xong cycle $cycle. Nghỉ ngắn nhé.',
+            RestKind.long => 'Xong cycle $cycle. Nghỉ dài nhé.',
+            null => 'Xong cycle $cycle.',
           },
           pause: paused
               ? PauseAlert(
                   until: until,
                   title: 'Hết giờ tạm dừng',
-                  body: '${t.name}: đồng hồ đã chạy tiếp.',
+                  body: 'Đồng hồ đã chạy tiếp.',
                   runningTitle: title,
                   runningText: text,
                 )
@@ -265,12 +267,11 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
           runningTitle: _state.restKind == RestKind.long
               ? 'Nghỉ dài'
               : 'Nghỉ ngắn',
-          runningText: '${t.name} · $next',
+          runningText: next,
           doneTitle: 'Hết giờ nghỉ',
           doneBody: rules.autoContinue && !_state.isLastCycle
-              ? '${t.name} · cycle ${_state.cycle + 1}/${_state.totalCycles} '
-                    'đã bắt đầu.'
-              : '${t.name} · $next',
+              ? 'Cycle ${_state.cycle + 1}/${_state.totalCycles} đã bắt đầu.'
+              : next,
         ),
       );
     }

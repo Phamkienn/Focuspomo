@@ -269,9 +269,9 @@ void main() {
       alerts.end,
       app.timer.state.segmentStart!.add(const Duration(minutes: 25)),
     );
-    expect(alerts.runningTitle, 'Học tập');
+    expect(alerts.runningTitle, 'Đang tập trung');
     expect(alerts.doneTitle, 'Hết giờ tập trung');
-    expect(alerts.doneBody, 'Học tập: xong cycle 1/4. Nghỉ ngắn nhé.');
+    expect(alerts.doneBody, 'Xong cycle 1/4. Nghỉ ngắn nhé.');
 
     await tester.pump(const Duration(minutes: 3));
     await holdToStop(tester);

@@ -26,12 +26,13 @@ object BlockerStore {
     )
 
     fun save(context: Context, session: Session) {
+        val allowed = AlwaysAllowed.all(context)
         prefs(context).edit()
             .putLong(UNTIL, session.untilMs)
             .putLong(ENDS_AT, session.endsAtMs ?: -1L)
             .putString(TITLE, session.title)
             .putBoolean(PAUSED, session.paused)
-            .putStringSet(IDS, session.ids.toSet())
+            .putStringSet(IDS, session.ids.filterNot { it in allowed }.toSet())
             .apply()
     }
 
@@ -43,7 +44,11 @@ object BlockerStore {
     fun active(context: Context, nowMs: Long = System.currentTimeMillis()): Session? {
         val p = prefs(context)
         val until = p.getLong(UNTIL, 0L)
-        if (until <= nowMs) return null
+        if (until <= nowMs) {
+            // Over: forget which apps were blocked and the task's name.
+            if (p.contains(UNTIL)) clear(context)
+            return null
+        }
         val endsAt = p.getLong(ENDS_AT, -1L)
         return Session(
             untilMs = until,
