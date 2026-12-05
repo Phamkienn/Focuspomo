@@ -4,7 +4,19 @@ import '../core/clock.dart';
 import '../domain/focus_session.dart';
 import 'pomo_database.dart';
 
+/// A session changed on this device and not yet in the Focus Log.
+typedef UnsentSession = ({
+  FocusSession session,
+  bool deleted,
+  String? logPage,
+  int updatedAt,
+});
+
 /// Focus sessions (the history behind statistics and the calendar).
+///
+/// Every change made here marks the session "dirty" until the Focus Log
+/// sync (Phase 4) has sent it; changes that came from the Focus Log do
+/// not.
 class SessionRepository {
   SessionRepository(this._db, this._clock);
 
@@ -59,7 +71,7 @@ UPDATE sessions
 SET end_ms = max(end_ms, ?), focused_seconds = focused_seconds + ?,
   pauses = max(pauses, coalesce(?, pauses)),
   paused_seconds = max(paused_seconds, coalesce(?, paused_seconds)),
-  updated_at = ?
+  dirty = 1, updated_at = ?
 WHERE id = ?
 ''',
       [
@@ -79,7 +91,8 @@ WHERE id = ?
       '''
 UPDATE sessions
 SET task_id = ?, task_name = ?, task_color = ?, start_ms = ?, end_ms = ?,
-  planned_seconds = ?, focused_seconds = ?, result = ?, updated_at = ?
+  planned_seconds = ?, focused_seconds = ?, result = ?, dirty = 1,
+  updated_at = ?
 WHERE id = ? AND deleted = 0
 ''',
       [
@@ -163,10 +176,127 @@ ORDER BY start_ms
   /// Hides a session (kept as a tombstone for sync later).
   void delete(String id) {
     _db.raw.execute(
-      'UPDATE sessions SET deleted = 1, updated_at = ? WHERE id = ?',
+      'UPDATE sessions SET deleted = 1, dirty = 1, updated_at = ? '
+      'WHERE id = ?',
       [_clock.now().millisecondsSinceEpoch, id],
     );
   }
+
+  // Focus Log ---------------------------------------------------------------
+
+  /// Sessions changed here and not sent yet, deleted ones too, oldest
+  /// change first.
+  List<UnsentSession> unsent({int limit = 50}) {
+    final rows = _db.raw.select(
+      'SELECT * FROM sessions WHERE dirty = 1 ORDER BY updated_at LIMIT ?',
+      [limit],
+    );
+    return [
+      for (final row in rows)
+        (
+          session: _fromRow(row),
+          deleted: row['deleted'] == 1,
+          logPage: row['log_page'] as String?,
+          updatedAt: row['updated_at'] as int,
+        ),
+    ];
+  }
+
+  int unsentCount() =>
+      _db.raw
+              .select('SELECT count(*) AS n FROM sessions WHERE dirty = 1')
+              .first['n']
+          as int;
+
+  /// [id] is in the Focus Log as row [logPage]; not when it changed again
+  /// after it was read ([updatedAt]): then it is sent again.
+  void markSent(String id, {required String? logPage, required int updatedAt}) {
+    _db.raw.execute(
+      '''
+UPDATE sessions SET dirty = 0, log_page = coalesce(?, log_page)
+WHERE id = ? AND updated_at = ?
+''',
+      [logPage, id, updatedAt],
+    );
+  }
+
+  /// Applies a Focus Log row (from this device or another). A change made
+  /// here and not sent yet wins. Returns whether anything changed.
+  bool applyRemote(
+    FocusSession s, {
+    required bool deleted,
+    required String logPage,
+  }) {
+    final rows = _db.raw.select('SELECT * FROM sessions WHERE id = ?', [s.id]);
+    final now = _clock.now().millisecondsSinceEpoch;
+    if (rows.isEmpty) {
+      if (deleted) return false;
+      _db.raw.execute(
+        '''
+INSERT INTO sessions (id, task_id, task_name, task_color, start_ms, end_ms,
+  planned_seconds, focused_seconds, result, cycle, total_cycles, device,
+  pauses, paused_seconds, created_at, updated_at, dirty, log_page)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+''',
+        [..._values(s), now, now, logPage],
+      );
+      return true;
+    }
+    final row = rows.first;
+    if (row['dirty'] == 1) return false;
+    final wasDeleted = row['deleted'] == 1;
+    if (deleted) {
+      if (wasDeleted) return false;
+      _db.raw.execute(
+        'UPDATE sessions SET deleted = 1, log_page = ?, updated_at = ? '
+        'WHERE id = ?',
+        [logPage, now, s.id],
+      );
+      return true;
+    }
+    // The task id is this device's own: only the rest is compared.
+    final local = _fromRow(row);
+    if (!wasDeleted && local == s.copyWithTaskId(local.taskId)) {
+      if (row['log_page'] != logPage) {
+        _db.raw.execute('UPDATE sessions SET log_page = ? WHERE id = ?', [
+          logPage,
+          s.id,
+        ]);
+      }
+      return false;
+    }
+    _db.raw.execute(
+      '''
+UPDATE sessions
+SET task_id = ?, task_name = ?, task_color = ?, start_ms = ?, end_ms = ?,
+  planned_seconds = ?, focused_seconds = ?, result = ?, cycle = ?,
+  total_cycles = ?, device = ?, pauses = ?, paused_seconds = ?, deleted = 0,
+  log_page = ?, updated_at = ?
+WHERE id = ?
+''',
+      [s.taskId ?? local.taskId, ..._values(s).skip(2), logPage, now, s.id],
+    );
+    return true;
+  }
+
+  /// id, task id, then the columns of [s] in table order (up to
+  /// paused_seconds).
+  static List<Object?> _values(FocusSession s) => [
+    s.id,
+    s.taskId,
+    s.taskName,
+    s.taskColor,
+    s.start.millisecondsSinceEpoch,
+    s.end.millisecondsSinceEpoch,
+    s.plannedSeconds,
+    s.focusedSeconds,
+    s.result.name,
+    s.cycle,
+    s.totalCycles,
+    s.device,
+    s.pauses,
+    s.pausedSeconds,
+  ];
 
   static FocusSession _fromRow(Row row) => FocusSession(
     id: row['id'] as String,

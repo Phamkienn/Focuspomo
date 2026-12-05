@@ -42,6 +42,7 @@ void main() {
         ('GET', 'data_sources/$_source'),
         ('POST', 'search'),
         ('POST', 'data_sources/$_source/query'),
+        ('POST', 'pages'),
         ('PATCH', 'pages/$_page'),
         ('PATCH', 'blocks/$_block'),
       ];
@@ -50,7 +51,12 @@ void main() {
       }
       final refused = [
         ('DELETE', 'blocks/$_block'),
-        ('POST', 'pages'),
+        ('DELETE', 'pages/$_page'),
+        ('POST', 'databases'),
+        ('POST', 'data_sources'),
+        ('POST', 'comments'),
+        ('POST', 'file_uploads'),
+        ('POST', 'pages/$_page'),
         ('PATCH', 'blocks/$_block/children'),
         ('POST', 'blocks/$_block/children'),
         ('GET', 'users'),
@@ -72,7 +78,7 @@ void main() {
 
     test('writes can only set a status or tick a to-do', () {
       expect(
-        NotionHttp.allowedWrite('pages/$_page', {
+        NotionHttp.allowedWrite('PATCH', 'pages/$_page', {
           'properties': {
             'st': {
               'status': {'name': 'Done'},
@@ -82,7 +88,7 @@ void main() {
         isTrue,
       );
       expect(
-        NotionHttp.allowedWrite('blocks/$_block', {
+        NotionHttp.allowedWrite('PATCH', 'blocks/$_block', {
           'to_do': {'checked': true},
         }),
         isTrue,
@@ -144,7 +150,11 @@ void main() {
         ('blocks/$_block', null),
       ];
       for (final (path, body) in refused) {
-        expect(NotionHttp.allowedWrite(path, body), isFalse, reason: '$body');
+        expect(
+          NotionHttp.allowedWrite('PATCH', path, body),
+          isFalse,
+          reason: '$body',
+        );
       }
     });
   });

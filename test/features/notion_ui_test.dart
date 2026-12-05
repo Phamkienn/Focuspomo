@@ -11,6 +11,12 @@ import 'package:pomo/widgets/round_icon_button.dart';
 import '../support/fake_schedule.dart';
 import '../support/test_app.dart';
 
+/// Scrolls [finder] to the middle of the screen (clear of the edges).
+Future<void> centre(WidgetTester tester, Finder finder) async {
+  await Scrollable.ensureVisible(tester.element(finder), alignment: 0.5);
+  await tester.pump();
+}
+
 Future<void> settle(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 500));
@@ -91,22 +97,20 @@ void main() {
 
     // A wrong-looking token is caught before anything is sent.
     await tester.enterText(find.byType(TextField), 'hello there');
-    await tester.ensureVisible(find.text('Kiểm tra'));
-    await tester.pump();
+    await centre(tester, find.text('Kiểm tra'));
     await tester.tap(find.text('Kiểm tra'));
     await settle(tester);
     expect(find.textContaining('Chưa giống API token'), findsOneWidget);
     expect(device.notion.sent, isEmpty);
 
     await tester.enterText(find.byType(TextField), FakeSchedule.token);
-    await tester.ensureVisible(find.text('Kiểm tra'));
-    await tester.pump();
+    await centre(tester, find.text('Kiểm tra'));
     await tester.tap(find.text('Kiểm tra'));
     await settle(tester);
     expect(find.text('Cấu trúc đúng'), findsOneWidget);
     expect(find.text('Quyền vừa đủ'), findsOneWidget);
-    await tester.ensureVisible(find.text('Kết nối'));
-    await tester.pump();
+    expect(find.text('Chưa thấy Focus Log'), findsOneWidget);
+    await centre(tester, find.text('Kết nối'));
     await tester.tap(find.text('Kết nối'));
     await settle(tester);
     expect(find.text('Đang kết nối'), findsOneWidget);

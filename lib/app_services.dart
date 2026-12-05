@@ -55,6 +55,7 @@ class AppServices {
       kv: kv,
       tokens: notionTokens,
       tasks: tasks,
+      sessions: sessions,
       clock: clock,
       dayStartHour: () => settings.value.dayStartHour,
       transport: notionTransport,
@@ -72,6 +73,10 @@ class AppServices {
       runListener: notion,
     );
     settings.addListener(timer.rulesChanged);
+    // Focus Log (Phase 4): sessions from other devices update the screens;
+    // sessions finished here are sent soon.
+    notion.onSessionsChanged = () => timer.sessionsVersion.value++;
+    timer.sessionsVersion.addListener(notion.sessionsTouched);
     final blocker = BlockerController(
       blocker: appBlocker ?? AppBlocker.forThisDevice(),
       kv: kv,

@@ -25,7 +25,7 @@ class PomoDatabase {
   final String path;
 
   static const fileName = 'pomo.db';
-  static const schemaVersion = 3;
+  static const schemaVersion = 4;
 
   static final _keyPattern = RegExp(r'^[0-9a-f]{64}$');
 
@@ -130,6 +130,9 @@ class PomoDatabase {
       if (from < 3) {
         db.execute(_schemaV3);
       }
+      if (from < 4) {
+        db.execute(_schemaV4);
+      }
       db
         ..userVersion = schemaVersion
         ..execute('COMMIT');
@@ -138,6 +141,15 @@ class PomoDatabase {
       rethrow;
     }
   }
+
+  /// Focus Log (Phase 4): sessions changed here and not yet in Notion
+  /// (all of them at first, so the history is sent once), and the Notion
+  /// row each one is in.
+  static const _schemaV4 = '''
+ALTER TABLE sessions ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE sessions ADD COLUMN log_page TEXT;
+CREATE INDEX sessions_unsent ON sessions (updated_at) WHERE dirty = 1;
+''';
 
   /// App Blocker (Phase 2): whether a task blocks distracting apps.
   static const _schemaV3 = '''

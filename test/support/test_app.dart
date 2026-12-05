@@ -105,9 +105,16 @@ class FakeAppBlocker implements AppBlocker {
 /// A data folder and key that outlive one [AppServices], to test restarts.
 class TestDevice {
   /// [platform]: Samsung by default; [BlockerPlatform.none] for an iPad.
-  TestDevice({BlockerPlatform platform = BlockerPlatform.android})
-    : dir = Directory.systemTemp.createTempSync('pomo_app_test'),
-      blocker = FakeAppBlocker(platform: platform) {
+  ///
+  /// Devices given the same [notion] share one Notion; [name] is what the
+  /// app stores as the device of each session.
+  TestDevice({
+    BlockerPlatform platform = BlockerPlatform.android,
+    FakeNotion? notion,
+    this.name = 'test',
+  }) : dir = Directory.systemTemp.createTempSync('pomo_app_test'),
+       blocker = FakeAppBlocker(platform: platform),
+       notion = notion ?? FakeNotion() {
     addTearDown(() => dir.deleteSync(recursive: true));
   }
 
@@ -117,7 +124,8 @@ class TestDevice {
 
   /// This device's Notion token, and the Notion it talks to.
   final notionTokens = MemoryTokenStore();
-  final notion = FakeNotion();
+  final FakeNotion notion;
+  final String name;
   final FakeAppBlocker blocker;
 
   /// Opens the app's services like a fresh start of the app would.
@@ -128,7 +136,7 @@ class TestDevice {
       alerts: alerts,
       appBlocker: blocker,
       clock: clock,
-      device: 'test',
+      device: name,
       notionTokens: notionTokens,
       notionTransport: () => notion,
       notionSleep: (_) async {},

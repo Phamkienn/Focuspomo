@@ -80,6 +80,24 @@ class FocusSession {
     );
   }
 
+  /// The same session under another task id (each device has its own).
+  FocusSession copyWithTaskId(String? taskId) => FocusSession(
+    id: id,
+    taskId: taskId,
+    taskName: taskName,
+    taskColor: taskColor,
+    start: start,
+    end: end,
+    plannedSeconds: plannedSeconds,
+    focusedSeconds: focusedSeconds,
+    result: result,
+    cycle: cycle,
+    totalCycles: totalCycles,
+    device: device,
+    pauses: pauses,
+    pausedSeconds: pausedSeconds,
+  );
+
   @override
   bool operator ==(Object other) =>
       other is FocusSession &&

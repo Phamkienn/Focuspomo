@@ -222,6 +222,7 @@ class AccessReport {
     this.otherPages = 0,
     this.otherPageTitles = const [],
     this.schedulePages = 0,
+    this.focusLog = false,
   });
 
   final List<String> otherSources;
@@ -231,29 +232,37 @@ class AccessReport {
   final List<String> otherPageTitles;
   final int schedulePages;
 
+  /// The Focus Log is there too (expected).
+  final bool focusLog;
+
   bool get clean => otherSources.isEmpty && otherPages == 0;
 
-  /// Rows of [chosen] are fine; everything else is "more than needed".
+  /// Rows of [chosen] (and of the Focus Log [log]) are fine; everything
+  /// else is "more than needed".
   factory AccessReport.of({
     required List<Json> sources,
     required List<Json> pages,
     required String chosen,
+    String? log,
   }) {
     final others = <String>[];
     for (final s in sources) {
       final source = NotionSource.from(s);
-      if (source != null && source.id != chosen) others.add(source.name);
+      if (source != null && source.id != chosen && source.id != log) {
+        others.add(source.name);
+      }
     }
     var mine = 0, extra = 0;
     final titles = <String>[];
     for (final page in pages) {
       final parent = page['parent'];
-      final inSchedule =
-          parent is Map &&
-          parent['type'] == 'data_source_id' &&
-          NotionApi.normalizeId(parent['data_source_id']) == chosen;
-      if (inSchedule) {
+      final source = parent is Map && parent['type'] == 'data_source_id'
+          ? NotionApi.normalizeId(parent['data_source_id'])
+          : null;
+      if (source == chosen) {
         mine++;
+      } else if (source != null && source == log) {
+        // A Focus Log row.
       } else {
         extra++;
         if (titles.length < 5) {
@@ -267,12 +276,16 @@ class AccessReport {
       otherPages: extra,
       otherPageTitles: titles,
       schedulePages: mine,
+      focusLog: log != null,
     );
   }
 
   /// One line for the sync log and the Notion screen.
   String get summary {
-    if (clean) return 'Chỉ thấy Schedule ($schedulePages dòng).';
+    if (clean) {
+      return 'Chỉ thấy Schedule ($schedulePages dòng)'
+          '${focusLog ? ' và Focus Log' : ''}.';
+    }
     final parts = [
       if (otherSources.isNotEmpty) '${otherSources.length} database khác',
       if (otherPages > 0) '$otherPages trang ngoài Schedule',

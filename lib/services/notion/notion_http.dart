@@ -39,9 +39,13 @@ abstract interface class NotionTransport {
 /// - HTTPS to api.notion.com, port 443, path /v1/... only. No other host,
 ///   no plain HTTP, no redirects followed, no invalid certificates, no
 ///   proxy.
-/// - Only the requests the app needs: reading the Schedule, and three
-///   writes with a fixed shape (Status, ticking a to-do). Nothing that
-///   deletes, renames or creates is let through.
+/// - Only the requests the app needs: reading the Schedule and the Focus
+///   Log; setting a Status or ticking a to-do (a fixed shape); writing a
+///   Focus Log row (Phase 4). A Focus Log write always names the column
+///   "Pomo ID", which only the Focus Log has: Notion refuses it for any
+///   other page, so nothing in the Schedule can be renamed this way.
+///   Nothing that deletes, trashes, or creates anything but a row of a
+///   database is let through.
 /// - The token goes in the Authorization header and nowhere else; it is
 ///   never logged and never part of an error.
 class NotionHttp implements NotionTransport {
@@ -72,6 +76,7 @@ class NotionHttp implements NotionTransport {
       case 'POST':
         return switch (parts) {
           ['search'] => true,
+          ['pages'] => true,
           ['data_sources', _, 'query'] => id(1),
           _ => false,
         };
@@ -85,16 +90,31 @@ class NotionHttp implements NotionTransport {
     }
   }
 
-  /// The only two write bodies there are: set one status property, or tick
-  /// a to-do.
-  static bool allowedWrite(String path, Map<String, Object?>? body) {
+  /// Whether [method] [path] changes something: its body must then pass
+  /// [allowedWrite].
+  static bool isWrite(String method, String path) =>
+      method == 'PATCH' || (method == 'POST' && path == 'pages');
+
+  /// The write bodies there are: set one status property, tick a to-do,
+  /// or create or update a Focus Log row.
+  static bool allowedWrite(
+    String method,
+    String path,
+    Map<String, Object?>? body,
+  ) {
     if (body == null) return false;
+    if (method == 'POST') return path == 'pages' && _logRow(body, true);
+    if (method != 'PATCH') return false;
     if (path.startsWith('blocks/')) {
       return body.length == 1 &&
           body['to_do'] is Map &&
           (body['to_do'] as Map).length == 1 &&
           (body['to_do'] as Map)['checked'] == true;
     }
+    return _statusOnly(body) || _logRow(body, false);
+  }
+
+  static bool _statusOnly(Map<String, Object?> body) {
     final properties = body['properties'];
     if (body.length != 1 || properties is! Map || properties.length != 1) {
       return false;
@@ -105,6 +125,54 @@ class NotionHttp implements NotionTransport {
     }
     final status = value['status'] as Map;
     return status.length == 1 && status['name'] is String;
+  }
+
+  /// The Focus Log's columns, by name.
+  static const logColumns = {
+    'Session',
+    'Time',
+    'Focus (min)',
+    'Planned (min)',
+    'Result',
+    'Color',
+    'Cycle',
+    'Pauses',
+    'Paused (min)',
+    'Device',
+    'Pomo ID',
+  };
+
+  static const _logKinds = {'title', 'rich_text', 'number', 'select', 'date'};
+
+  /// A Focus Log row: only its columns, plain values, "Pomo ID" always;
+  /// created in a data source, nothing else (no content, icon, trash).
+  static bool _logRow(Map<String, Object?> body, bool create) {
+    final properties = body['properties'];
+    if (properties is! Map) return false;
+    final id = properties['Pomo ID'];
+    if (id is! Map || id.length != 1 || id['rich_text'] is! List) return false;
+    if (create) {
+      final parent = body['parent'];
+      if (body.length != 2 ||
+          parent is! Map ||
+          parent.length != 2 ||
+          parent['type'] != 'data_source_id' ||
+          parent['data_source_id'] is! String ||
+          !_id.hasMatch(parent['data_source_id'] as String)) {
+        return false;
+      }
+    } else if (body.length != 1) {
+      return false;
+    }
+    for (final MapEntry(:key, :value) in properties.entries) {
+      if (!logColumns.contains(key) ||
+          value is! Map ||
+          value.length != 1 ||
+          !_logKinds.contains(value.keys.single)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// The URL for [path], or an error when it would go anywhere else.
@@ -156,7 +224,7 @@ class NotionHttp implements NotionTransport {
     Map<String, Object?>? body,
   }) async {
     final uri = uriFor(method, path, query);
-    if (method == 'PATCH' && !allowedWrite(path, body)) {
+    if (isWrite(method, path) && !allowedWrite(method, path, body)) {
       throw const NotionException(NotionErrorKind.refused);
     }
     final client = _client ??= _newClient();

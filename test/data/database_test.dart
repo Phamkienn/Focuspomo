@@ -142,6 +142,9 @@ void main() {
       ).create(const PomoTask(id: '', name: 'Cũ', colorValue: 1));
       // Turn it back into what v0.3 left on disk.
       db.raw
+        ..execute('DROP INDEX sessions_unsent')
+        ..execute('ALTER TABLE sessions DROP COLUMN dirty')
+        ..execute('ALTER TABLE sessions DROP COLUMN log_page')
         ..execute('ALTER TABLE sessions DROP COLUMN pauses')
         ..execute('ALTER TABLE sessions DROP COLUMN paused_seconds')
         ..execute('ALTER TABLE tasks DROP COLUMN block_apps')
@@ -157,6 +160,10 @@ void main() {
       // Schema 3: an old task blocks apps until told otherwise.
       final oldTask = TaskRepository(again, clock).all().single;
       expect((oldTask.name, oldTask.blockApps), ('Cũ', true));
+      // Schema 4: the history is sent to the Focus Log once.
+      final unsent = SessionRepository(again, clock).unsent();
+      expect(unsent.single.session.id, 'old');
+      expect(unsent.single.logPage, isNull);
     });
   });
 
@@ -310,6 +317,86 @@ void main() {
       sessions.update(p.copyWith(taskName: 'Đọc'));
       p = sessions.byId('p')!;
       expect((p.taskName, p.pauses, p.pausedSeconds), ('Đọc', 2, 300));
+    });
+
+    test('changes made here wait for the Focus Log; its own do not', () {
+      final day = DateTime.utc(2026, 12, 4, 8);
+      final mine = session('m', day);
+      sessions.add(mine);
+      var unsent = sessions.unsent();
+      expect(unsent.single.session, mine);
+      expect(sessions.unsentCount(), 1);
+
+      // Sent: nothing waits. Changed while it was sent: it waits again.
+      sessions.markSent(
+        'm',
+        logPage: 'row-m',
+        updatedAt: unsent.single.updatedAt,
+      );
+      expect(sessions.unsentCount(), 0);
+      clock.advance(const Duration(seconds: 1));
+      sessions.update(mine.copyWith(focusedSeconds: 60));
+      final stale = sessions.unsent().single;
+      clock.advance(const Duration(seconds: 1));
+      sessions.extend('m', newEnd: mine.end, addedSeconds: 5);
+      sessions.markSent('m', logPage: 'row-m', updatedAt: stale.updatedAt);
+      unsent = sessions.unsent();
+      expect(unsent.single.session.focusedSeconds, 65);
+      expect(unsent.single.logPage, 'row-m');
+      sessions.markSent('m', logPage: null, updatedAt: unsent.single.updatedAt);
+
+      // From another device: saved, not sent back.
+      final theirs = session('t', day.add(const Duration(hours: 1)));
+      expect(
+        sessions.applyRemote(theirs, deleted: false, logPage: 'row-t'),
+        isTrue,
+      );
+      expect(sessions.byId('t'), theirs);
+      expect(sessions.unsentCount(), 0);
+      expect(
+        sessions.applyRemote(theirs, deleted: false, logPage: 'row-t'),
+        isFalse,
+        reason: 'nothing new',
+      );
+
+      // A change here not sent yet wins over the Focus Log.
+      sessions.update(theirs.copyWith(focusedSeconds: 10));
+      expect(
+        sessions.applyRemote(
+          theirs.copyWith(focusedSeconds: 20),
+          deleted: false,
+          logPage: 'row-t',
+        ),
+        isFalse,
+      );
+      expect(sessions.byId('t')!.focusedSeconds, 10);
+
+      // Deleted elsewhere.
+      sessions.markSent(
+        't',
+        logPage: null,
+        updatedAt: sessions.unsent().single.updatedAt,
+      );
+      expect(
+        sessions.applyRemote(theirs, deleted: true, logPage: 'row-t'),
+        isTrue,
+      );
+      expect(sessions.byId('t'), isNull);
+      expect(sessions.unsentCount(), 0);
+      // A deletion of something never seen changes nothing.
+      expect(
+        sessions.applyRemote(
+          session('x', day),
+          deleted: true,
+          logPage: 'row-x',
+        ),
+        isFalse,
+      );
+      expect(sessions.byId('x'), isNull);
+
+      // Deleted here: waits, as a deletion.
+      sessions.delete('m');
+      expect(sessions.unsent().single.deleted, isTrue);
     });
 
     test('settings store text and JSON', () {

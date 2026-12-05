@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../core/clock.dart';
 import '../../core/dates.dart';
 import '../../data/kv_store.dart';
+import '../../data/session_repository.dart';
 import '../../data/token_store.dart';
 import '../../domain/cycle_planner.dart';
 import '../../domain/schedule.dart';
@@ -15,6 +16,7 @@ import '../../services/notion/notion_errors.dart';
 import '../../services/notion/notion_http.dart';
 import '../../theme/tokens.dart';
 import '../tasks/tasks_controller.dart';
+import 'focus_log.dart';
 import 'notion_schema.dart';
 
 /// The Schedule database this device is connected to.
@@ -30,6 +32,8 @@ class NotionLink {
     this.done = 'Done',
     this.writeBack = true,
     this.warning,
+    this.log,
+    this.logSync = true,
   });
 
   final String sourceId;
@@ -46,11 +50,21 @@ class NotionLink {
   /// The integration sees more than the Schedule (red warning).
   final String? warning;
 
+  /// The Focus Log, once found (Phase 4).
+  final LogLink? log;
+
+  /// Send this device's sessions to the Focus Log and read the others'
+  /// (Settings, on by default).
+  final bool logSync;
+
   NotionLink copyWith({
     bool? writeBack,
     SchemaCheck? schema,
     String? warning,
     bool clearWarning = false,
+    LogLink? log,
+    bool clearLog = false,
+    bool? logSync,
   }) => NotionLink(
     sourceId: sourceId,
     name: name,
@@ -61,6 +75,8 @@ class NotionLink {
     done: schema?.done ?? done,
     writeBack: writeBack ?? this.writeBack,
     warning: clearWarning ? null : warning ?? this.warning,
+    log: clearLog ? null : log ?? this.log,
+    logSync: logSync ?? this.logSync,
   );
 
   Map<String, Object?> toJson() => {
@@ -74,6 +90,8 @@ class NotionLink {
     'done': done,
     'writeBack': writeBack,
     'warning': warning,
+    'log': log?.toJson(),
+    'logSync': logSync,
   };
 
   static NotionLink? fromJson(Map<String, Object?>? json) {
@@ -99,6 +117,8 @@ class NotionLink {
       done: text('done', 'Done'),
       writeBack: json['writeBack'] != false,
       warning: warning is String ? warning : null,
+      log: LogLink.fromJson(json['log']),
+      logSync: json['logSync'] != false,
     );
   }
 }
@@ -169,12 +189,16 @@ class ConnectCheck {
     this.schema,
     this.access,
     this.error,
+    this.log,
   });
 
   final List<NotionSource> sources;
   final NotionSource? chosen;
   final SchemaCheck? schema;
   final AccessReport? access;
+
+  /// The Focus Log, when the connection sees one (Phase 4).
+  final LogCheck? log;
   final NotionException? error;
 
   /// Several databases and none is called Schedule: the user picks one.
@@ -221,6 +245,7 @@ class NotionController extends ChangeNotifier
     required this._tokens,
     required this.tasks,
     required this._clock,
+    this._sessions,
     int Function()? dayStartHour,
     NotionTransport Function()? transport,
     this._sleep,
@@ -245,11 +270,12 @@ class NotionController extends ChangeNotifier
   static const tagMapKey = 'notion.tagMap';
   static const tagLinksKey = 'notion.tagLinks';
   static const splitsKey = 'notion.splits';
+  static const logCursorKey = 'notion.logCursor';
 
   /// Sync every so often while the app is open, and on opening it when the
   /// last sync is older than [staleAfter].
   static const every = Duration(minutes: 15);
-  static const staleAfter = Duration(minutes: 5);
+  static const staleAfter = Duration(minutes: 1);
   static const maxLog = 40;
 
   /// The days kept from the Schedule: two weeks back (to see what was
@@ -262,7 +288,15 @@ class NotionController extends ChangeNotifier
   /// ...and at most this many pages (the rest when their day is viewed).
   static const maxReads = 16;
 
+  /// Focus Log rows sent in one sync (the rest soon after); a new device
+  /// sends its whole history this way.
+  static const maxSends = 120;
+
+  /// How often to look for a Focus Log that is not there yet.
+  static const lookForLogEvery = Duration(hours: 1);
+
   final TasksController tasks;
+  final SessionRepository? _sessions;
   final KvStore _kv;
   final TokenStore _tokens;
   final Clock _clock;
@@ -281,8 +315,15 @@ class NotionController extends ChangeNotifier
   Map<String, Set<String>> _progress = {};
   Future<void>? _running;
   String? _problem;
+  String? _logProblem;
+  DateTime? _logLookedAt;
   Timer? _timer;
+  Timer? _again;
   bool _disposed = false;
+
+  /// Called when sessions came from the Focus Log (the timer's
+  /// sessionsVersion: the pile, statistics and calendar update).
+  VoidCallback? onSessionsChanged;
 
   NotionLink? get link => _link;
   bool get connected => _link != null;
@@ -292,6 +333,15 @@ class NotionController extends ChangeNotifier
 
   /// What went wrong last time (null when the last sync worked).
   String? get problem => _problem;
+
+  /// What keeps the Focus Log from syncing (null when it works or is off).
+  String? get logProblem => _logProblem;
+
+  /// The Focus Log is found and this device syncs with it.
+  bool get logLinked => (_link?.logSync ?? false) && _link?.log != null;
+
+  /// Sessions of this device not in the Focus Log yet.
+  int get logUnsent => _sessions?.unsentCount() ?? 0;
   List<NotionLogLine> get log => _log;
 
   /// Writes not sent yet.
@@ -413,7 +463,12 @@ class NotionController extends ChangeNotifier
     final api = _api(cleanToken(token) ?? token.trim());
     try {
       final rawSources = await api.search('data_source');
-      final sources = [for (final s in rawSources) ?NotionSource.from(s)];
+      final all = [for (final s in rawSources) ?NotionSource.from(s)];
+      // The Focus Log is never the Schedule.
+      final sources = [
+        for (final s in all)
+          if (!FocusLog.isNamed(s.name)) s,
+      ];
       NotionSource? chosen;
       if (sourceId != null) {
         chosen = sources.where((s) => s.id == sourceId).firstOrNull;
@@ -426,17 +481,25 @@ class NotionController extends ChangeNotifier
       }
       if (chosen == null) return ConnectCheck(sources: sources);
       final schema = SchemaCheck.of(await api.dataSource(chosen.id));
+      final logSource = all
+          .where((s) => s.id != chosen!.id && FocusLog.isNamed(s.name))
+          .firstOrNull;
+      final log = logSource == null
+          ? null
+          : LogCheck.of(await api.dataSource(logSource.id));
       final pages = await api.search('page');
       final access = AccessReport.of(
         sources: rawSources,
         pages: pages,
         chosen: chosen.id,
+        log: logSource?.id,
       );
       return ConnectCheck(
         sources: sources,
         chosen: chosen,
         schema: schema,
         access: access,
+        log: log,
       );
     } on NotionException catch (e) {
       return ConnectCheck(error: e);
@@ -466,7 +529,13 @@ class NotionController extends ChangeNotifier
       done: schema.done,
       writeBack: _link?.writeBack ?? true,
       warning: access == null || access.clean ? null : access.summary,
+      log: check.log?.link,
+      logSync: _link?.logSync ?? true,
     );
+    _logProblem = check.log == null || check.log!.ok
+        ? null
+        : check.log!.problems.join(' ');
+    _logLookedAt = _clock.now();
     _put(linkKey, _link!.toJson());
     _problem = null;
     _addLog(
@@ -488,7 +557,15 @@ class NotionController extends ChangeNotifier
     _outbox = [];
     _progress = {};
     _problem = null;
-    for (final key in [linkKey, cacheKey, outboxKey, progressKey]) {
+    _logProblem = null;
+    _again?.cancel();
+    for (final key in [
+      linkKey,
+      cacheKey,
+      outboxKey,
+      progressKey,
+      logCursorKey,
+    ]) {
       if (!_disposed) _kv.remove(key);
     }
     _addLog('Đã ngắt kết nối và xoá token trên máy này.');
@@ -510,12 +587,36 @@ class NotionController extends ChangeNotifier
     _changed();
   }
 
+  /// Turns the Focus Log sync on or off on this device.
+  void setLogSync(bool on) {
+    final link = _link;
+    if (link == null) return;
+    _link = link.copyWith(logSync: on);
+    _put(linkKey, _link!.toJson());
+    if (!on) _logProblem = null;
+    _changed();
+    if (on) _syncSoon();
+  }
+
+  /// Sessions changed (the timer's sessionsVersion): sends them soon.
+  void sessionsTouched() {
+    if (!logLinked || logUnsent == 0) return;
+    _syncSoon();
+  }
+
+  void _syncSoon() {
+    if (!autoSync || !connected) return;
+    Timer.run(() => unawaited(sync()));
+  }
+
   // Syncing ----------------------------------------------------------------------
 
-  /// Sends queued writes, then reads the Schedule again. Only one runs at a
-  /// time; asking again while one runs waits for it.
-  Future<void> sync() {
+  /// Sends queued writes, then reads the Schedule again, then the Focus
+  /// Log. Only one runs at a time; asking again while one runs waits for
+  /// it. [force] (the sync button): look for a missing Focus Log now.
+  Future<void> sync({bool force = false}) {
     if (!connected) return Future.value();
+    if (force && _running == null) _logLookedAt = null;
     return _running ??= _sync().whenComplete(() {
       _running = null;
       _changed();
@@ -553,7 +654,10 @@ class NotionController extends ChangeNotifier
       // 3. Today's sessions.
       final read = await _pull(api, _link!);
       _problem = null;
-      _addLog([read, ?wrote].join(' '));
+
+      // 4. The Focus Log: this device's sessions out, the others' in.
+      final logged = await _syncLog(api);
+      _addLog([read, ?wrote, ?logged].join(' '));
     } on NotionException catch (e) {
       _problem = e.message;
       _addLog('Sync lỗi: ${e.message}', ok: false);
@@ -701,6 +805,161 @@ class NotionController extends ChangeNotifier
     } finally {
       api.close();
     }
+  }
+
+  // Focus Log (Phase 4) ---------------------------------------------------------
+
+  /// Reads the rows changed since last time into the local history, then
+  /// sends the sessions changed here. Returns a line for the sync log, or
+  /// null when there was nothing to say.
+  Future<String?> _syncLog(NotionApi api) async {
+    final sessions = _sessions;
+    var link = _link!;
+    if (sessions == null || !link.logSync) return null;
+    try {
+      var log = link.log;
+      if (log == null) {
+        final looked = _logLookedAt;
+        if (looked != null &&
+            _clock.now().difference(looked) < lookForLogEvery) {
+          return null;
+        }
+        _logLookedAt = _clock.now();
+        final found = [
+          for (final s in await api.search('data_source'))
+            ?NotionSource.from(s),
+        ].where((s) => s.id != link.sourceId && FocusLog.isNamed(s.name));
+        if (found.isEmpty) {
+          _logProblem =
+              'Connection chưa thấy database “${FocusLog.name}”. Thêm nó '
+              'trong Content access của connection.';
+          return null;
+        }
+        log = LogLink(sourceId: found.first.id, propertyIds: const []);
+      }
+
+      // The columns must still be right, or nothing is read or written.
+      final check = LogCheck.of(await api.dataSource(log.sourceId));
+      if (!check.ok) {
+        _logProblem = check.problems.join(' ');
+        return 'Focus Log: dừng, ${check.problems.first}';
+      }
+      log = check.link!;
+      if (log != link.log) {
+        link = link.copyWith(log: log);
+        _link = link;
+        _put(linkKey, link.toJson());
+      }
+
+      // 1. Rows changed since last time (all of them the first time).
+      final saved = _kv.getJson(logCursorKey);
+      final cursor = saved?['source'] == log.sourceId && saved?['at'] is String
+          ? saved!['at'] as String
+          : null;
+      final rows = await api.query(
+        log.sourceId,
+        filter: cursor == null
+            ? null
+            : {
+                'timestamp': 'last_edited_time',
+                'last_edited_time': {'on_or_after': cursor},
+              },
+        sorts: [
+          {'timestamp': 'last_edited_time', 'direction': 'ascending'},
+        ],
+        properties: log.propertyIds,
+        maxPages: 50,
+      );
+      // The last edit of each session wins (a row sent twice by mistake
+      // counts once).
+      final latest = <String, LogRow>{};
+      var newest = cursor;
+      for (final page in rows) {
+        final row = LogRows.read(page, taskIdFor: _taskIdFor);
+        if (row == null) continue;
+        final id = row.session.id;
+        final before = latest[id];
+        if (before == null || row.edited.compareTo(before.edited) >= 0) {
+          latest[id] = row;
+        }
+        if (newest == null || row.edited.compareTo(newest) > 0) {
+          newest = row.edited;
+        }
+      }
+      var received = 0;
+      for (final row in latest.values) {
+        if (sessions.applyRemote(
+          row.session,
+          deleted: row.deleted,
+          logPage: row.pageId,
+        )) {
+          received++;
+        }
+      }
+      if (newest != null) {
+        _put(logCursorKey, {'source': log.sourceId, 'at': newest});
+      }
+      if (received > 0) onSessionsChanged?.call();
+
+      // 2. This device's changes.
+      var sent = 0;
+      for (final u in sessions.unsent(limit: maxSends)) {
+        var page = u.logPage;
+        if (page == null && u.deleted) {
+          // Deleted before it was ever sent.
+          sessions.markSent(
+            u.session.id,
+            logPage: null,
+            updatedAt: u.updatedAt,
+          );
+          continue;
+        }
+        final properties = LogRows.properties(u.session, deleted: u.deleted);
+        if (page != null) {
+          try {
+            await api.updateRow(page, properties);
+          } on NotionException catch (e) {
+            // The row was deleted or moved in Notion: write a new one.
+            if (e.temporary || e.kind == NotionErrorKind.unauthorized) {
+              rethrow;
+            }
+            page = null;
+          }
+        }
+        page ??= NotionApi.normalizeId(
+          (await api.createRow(log.sourceId, properties))['id'],
+        );
+        sessions.markSent(u.session.id, logPage: page, updatedAt: u.updatedAt);
+        sent++;
+      }
+      _logProblem = null;
+      if (sessions.unsentCount() > 0 && autoSync) {
+        _again?.cancel();
+        _again = Timer(const Duration(seconds: 30), () => unawaited(sync()));
+      }
+      if (received == 0 && sent == 0) return null;
+      final parts = [
+        if (received > 0) 'nhận $received phiên',
+        if (sent > 0) 'gửi $sent phiên',
+      ];
+      return 'Focus Log: ${parts.join(', ')}.';
+    } on NotionException catch (e) {
+      if (e.temporary || e.kind == NotionErrorKind.unauthorized) rethrow;
+      _logProblem = e.kind == NotionErrorKind.noAccess
+          ? 'Connection chưa được ghi vào Focus Log: bật Insert content '
+                'trong Configuration và thêm Focus Log trong Content access.'
+          : 'Focus Log lỗi: ${e.message}';
+      return 'Focus Log: ${_logProblem!}';
+    }
+  }
+
+  /// This device's tag called [name] (each device has its own tag ids).
+  String? _taskIdFor(String name) {
+    final key = ScheduleText.key(name);
+    return tasks.tasks
+        .where((t) => ScheduleText.key(t.name) == key)
+        .firstOrNull
+        ?.id;
   }
 
   /// Sends queued writes in order. Stops at the first one that may work
@@ -1103,6 +1362,7 @@ class NotionController extends ChangeNotifier
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    _again?.cancel();
     if (autoSync) WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

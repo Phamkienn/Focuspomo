@@ -37,7 +37,7 @@ class FakeNotion implements NotionTransport {
 
   List<SentRequest> writes() => [
     for (final r in sent)
-      if (r.method == 'PATCH') r,
+      if (NotionHttp.isWrite(r.method, r.path)) r,
   ];
 
   @override
@@ -49,7 +49,8 @@ class FakeNotion implements NotionTransport {
     Map<String, Object?>? body,
   }) async {
     NotionHttp.uriFor(method, path, query);
-    if (method == 'PATCH' && !NotionHttp.allowedWrite(path, body)) {
+    if (NotionHttp.isWrite(method, path) &&
+        !NotionHttp.allowedWrite(method, path, body)) {
       throw const NotionException(NotionErrorKind.refused);
     }
     final request = SentRequest(method, path, token, query, body);

@@ -166,17 +166,20 @@ class _SetupState extends State<_Setup> {
                   number: 2,
                   title: 'Chỉ cho quyền cần thiết',
                   body:
-                      'Tab Configuration, phần Capabilities: bật Read content và '
-                      'Update content; tắt Insert content và các quyền comment; '
-                      'User information chọn “No user information”.',
+                      'Tab Configuration, phần Capabilities: bật Read content, '
+                      'Update content và Insert content (để ghi phiên vào '
+                      'Focus Log); tắt các quyền comment; User information '
+                      'chọn “No user information”.',
                 ),
                 const _Step(
                   number: 3,
-                  title: 'Chỉ cho thấy database Schedule',
+                  title: 'Chỉ cho thấy Schedule và Focus Log',
                   body:
-                      'Tab Content access > Edit access > chọn đúng database '
-                      'Schedule. Đừng chọn trang cha chứa Schedule: như thế '
-                      'connection thấy cả các trang khác.',
+                      'Tab Content access > Edit access > chọn đúng 2 database '
+                      'Schedule và Focus Log (Focus Log giúp cà chua, thống kê '
+                      'và lịch giống nhau trên mọi máy; không có cũng được). '
+                      'Đừng chọn trang cha chứa chúng: như thế connection thấy '
+                      'cả các trang khác.',
                 ),
                 const _Step(
                   number: 4,
@@ -247,7 +250,8 @@ class _SetupState extends State<_Setup> {
               ok: false,
               text:
                   'Connection chưa thấy database nào. Làm lại bước 3 '
-                  '(Content access > Edit access > chọn Schedule).',
+                  '(Content access > Edit access > chọn Schedule và Focus '
+                  'Log).',
             )
           else
             _CheckResult(
@@ -423,6 +427,23 @@ class _CheckResult extends StatelessWidget {
             else
               for (final problem in schema.problems)
                 _Message(ok: false, text: problem, inCard: true),
+            if (check.log == null)
+              const GroupRow(
+                icon: Icons.devices_rounded,
+                title: 'Chưa thấy Focus Log',
+                subtitle:
+                    'Không bắt buộc. Thêm Focus Log ở bước 3 để cà chua và '
+                    'thống kê giống nhau trên mọi máy',
+              )
+            else if (check.log!.ok)
+              const GroupRow(
+                icon: Icons.devices_rounded,
+                title: 'Focus Log đúng cấu trúc',
+                subtitle: 'Phiên tập trung sẽ đồng bộ giữa các máy',
+              )
+            else
+              for (final problem in check.log!.problems)
+                _Message(ok: false, text: problem, inCard: true),
             if (access != null)
               if (clean)
                 GroupRow(
@@ -438,7 +459,8 @@ class _CheckResult extends StatelessWidget {
                       '${access.summary} '
                       '${access.otherPageTitles.isEmpty ? '' : 'Ví dụ: ${access.otherPageTitles.join(', ')}. '}'
                       'Nên bỏ Connect ở các trang đó (hoặc ở trang cha) và '
-                      'chỉ Connect database Schedule, rồi Kiểm tra lại.',
+                      'chỉ Connect database Schedule (và Focus Log), rồi '
+                      'Kiểm tra lại.',
                 ),
           ],
         ),
@@ -537,6 +559,16 @@ class _Connected extends StatelessWidget {
     if (ok ?? false) await notion.disconnect();
   }
 
+  String _logStatus() {
+    final link = notion.link!;
+    if (!link.logSync) return 'Tắt: phiên chỉ nằm trên máy này';
+    if (!notion.logLinked) return 'Chưa thấy database Focus Log';
+    final unsent = notion.logUnsent;
+    return unsent > 0
+        ? 'Focus Log · $unsent phiên chờ gửi'
+        : 'Focus Log · cà chua, thống kê và lịch giống nhau trên mọi máy';
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.pomo;
@@ -563,7 +595,9 @@ class _Connected extends StatelessWidget {
               trailing: IconButton(
                 tooltip: 'Đồng bộ ngay',
                 icon: const Icon(Icons.sync_rounded),
-                onPressed: notion.syncing ? null : notion.sync,
+                onPressed: notion.syncing
+                    ? null
+                    : () => notion.sync(force: true),
               ),
             ),
             if (problem != null)
@@ -573,7 +607,7 @@ class _Connected extends StatelessWidget {
                 ok: false,
                 inCard: true,
                 text:
-                    '$warning Chỉ nên Connect đúng database Schedule. Sửa '
+                    '$warning Chỉ nên Connect đúng Schedule và Focus Log. Sửa '
                     'trong Notion rồi ngắt kết nối và kết nối lại để kiểm '
                     'tra lại.',
               ),
@@ -596,6 +630,25 @@ class _Connected extends StatelessWidget {
                 onTap: () => notion.setWriteBack(!link.writeBack),
               ),
             ),
+          ],
+        ),
+        const GroupTitle('Nhiều máy'),
+        GroupCard(
+          children: [
+            MergeSemantics(
+              child: GroupRow(
+                icon: Icons.devices_rounded,
+                title: 'Đồng bộ phiên giữa các máy',
+                subtitle: _logStatus(),
+                trailing: Switch(
+                  value: link.logSync,
+                  onChanged: notion.setLogSync,
+                ),
+                onTap: () => notion.setLogSync(!link.logSync),
+              ),
+            ),
+            if (link.logSync && notion.logProblem != null)
+              _Message(ok: false, text: notion.logProblem!, inCard: true),
           ],
         ),
         const GroupTitle('Nhật ký sync'),

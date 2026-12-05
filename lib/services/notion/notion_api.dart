@@ -91,7 +91,7 @@ class NotionApi {
 
   Future<Json> block(String id) async => _call('GET', 'blocks/${_id(id)}');
 
-  // Writing (the only two kinds there are) -----------------------------------
+  // Writing (the only kinds there are) ----------------------------------------
 
   /// Sets the status property [propertyId] of a page to [name].
   Future<void> setStatus(String pageId, String propertyId, String name) async =>
@@ -106,6 +106,21 @@ class NotionApi {
           },
         },
       );
+
+  /// A new Focus Log row in [dataSourceId] (only its columns: see
+  /// NotionHttp.allowedWrite).
+  Future<Json> createRow(String dataSourceId, Json properties) async => _call(
+    'POST',
+    'pages',
+    body: {
+      'parent': {'type': 'data_source_id', 'data_source_id': _id(dataSourceId)},
+      'properties': properties,
+    },
+  );
+
+  /// Changes the Focus Log row [pageId].
+  Future<void> updateRow(String pageId, Json properties) async =>
+      _call('PATCH', 'pages/${_id(pageId)}', body: {'properties': properties});
 
   /// Ticks a to-do.
   Future<void> tick(String blockId) async => _call(
