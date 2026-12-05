@@ -96,6 +96,15 @@ void main() {
     expect(ScheduleText.dateKey(DateTime(2026, 1, 5)), '2026-01-05');
   });
 
+  test('a Due date with a time keeps it', () {
+    expect(
+      ScheduleText.parseTime('2026-12-07T19:00:00.000Z'),
+      DateTime.utc(2026, 12, 7, 19).toLocal(),
+    );
+    expect(ScheduleText.parseTime('2026-12-07'), isNull);
+    expect(ScheduleText.parseTime(null), isNull);
+  });
+
   group('entries', () {
     final entry = ScheduleEntry(
       pageId: 'p1',
@@ -142,8 +151,32 @@ void main() {
 
     test('round trip through JSON', () {
       expect(ScheduleEntry.fromJson(entry.toJson()), entry);
+      final timed = ScheduleEntry(
+        pageId: 'p3',
+        title: 'Mock',
+        day: DateTime(2026, 12, 8),
+        at: DateTime(2026, 12, 8, 19),
+        edited: 'e2',
+        read: 'e1',
+      );
+      final back = ScheduleEntry.fromJson(timed.toJson())!;
+      expect(back, timed);
+      expect(back.at, DateTime(2026, 12, 8, 19));
+      expect(back.todosRead, isFalse, reason: 'edited since');
       expect(ScheduleEntry.fromJson({'pageId': 'x'}), isNull);
       expect(ScheduleEntry.fromJson('nope'), isNull);
+    });
+
+    test('a copy saved before v0.7.0 counts its to-dos as read', () {
+      final json = entry.toJson()..remove('read');
+      expect(ScheduleEntry.fromJson(json)!.todosRead, isTrue);
+      final none = ScheduleEntry(
+        pageId: 'p4',
+        title: 'Not read yet',
+        day: DateTime(2026, 12, 9),
+        edited: 'e1',
+      ).toJson()..remove('read');
+      expect(ScheduleEntry.fromJson(none)!.todosRead, isFalse);
     });
   });
 }

@@ -6,6 +6,7 @@ import 'package:pomo/domain/cycle_planner.dart';
 import 'package:pomo/domain/focus_session.dart';
 import 'package:pomo/domain/schedule.dart';
 import 'package:pomo/domain/timer_engine.dart';
+import 'package:pomo/features/notion/day_plan.dart';
 import 'package:pomo/features/notion/notion_controller.dart';
 import 'package:pomo/services/notion/notion_errors.dart';
 import 'package:pomo/services/notion/notion_http.dart';
@@ -471,6 +472,142 @@ void main() {
       app.timer.setFocusMinutes(30);
       expect(app.timer.task.focusMinutes, 30);
       expect(app.tasks.byId(vocab.id)!.focusMinutes, vocab.focusMinutes);
+    });
+  });
+
+  group('the calendar plan', () {
+    test('two weeks back and a month ahead are kept', () async {
+      schedule
+        ..add(
+          'Done last week',
+          DateTime(2026, 12, 1),
+          status: 'Done',
+          todos: ['Block 1 · Reading (20 min)'],
+        )
+        ..add('Done long ago', DateTime(2026, 11, 1), status: 'Done')
+        ..add(
+          'In three weeks',
+          DateTime(2026, 12, 28),
+          todos: ['Block 1 · Listening (30 min)'],
+        )
+        ..add('In two months', DateTime(2027, 2, 7));
+      final app = await connected();
+      final titles = {for (final e in app.notion.entries) e.title};
+      expect(
+        titles,
+        containsAll([
+          'W1 · Practice',
+          'W1 · Next day',
+          'Done last week',
+          'In three weeks',
+          'Finish the deck',
+        ]),
+      );
+      for (final gone in ['Done long ago', 'In two months', 'Long ago']) {
+        expect(titles, isNot(contains(gone)));
+      }
+      // "Hôm nay" still only looks a week back.
+      expect(app.notion.today().overdue, isEmpty);
+
+      // Days close by have their to-dos; a Done row is done throughout.
+      final lastWeek = app.notion.entriesOn(DateTime(2026, 12, 1)).single;
+      expect(lastWeek.todosRead, isTrue);
+      expect(app.notion.blocksOf(lastWeek).single.done, isTrue);
+
+      // A day further away: read when the calendar shows it, once.
+      final later = DateTime(2026, 12, 28);
+      expect(app.notion.entriesOn(later).single.todosRead, isFalse);
+      expect(
+        app.notion
+            .blocksOf(app.notion.entriesOn(later).single)
+            .single
+            .wholePage,
+        isTrue,
+      );
+      final sent = device.notion.sent.length;
+      await app.notion.readDays([later]);
+      final read = app.notion.entriesOn(later).single;
+      expect(read.todosRead, isTrue);
+      expect(app.notion.blocksOf(read).single.name, 'Listening');
+      expect(device.notion.sent.length, sent + 1);
+      await app.notion.readDays([later]);
+      expect(device.notion.sent.length, sent + 1);
+      expect(schedule.onlyNeededColumns, isTrue);
+      expect(device.notion.sent.every(FakeSchedule.allowed), isTrue);
+    });
+
+    test(
+      'to-dos of a page made days ahead are read when its day comes',
+      () async {
+        schedule.add(
+          'Far ahead',
+          DateTime(2026, 12, 17),
+          todos: [
+            'Block 1 · Vocabulary (15 min)',
+            'Block 2 · Listening (10 min)',
+          ],
+        );
+        final app = await connected();
+        expect(
+          app.notion.entriesOn(DateTime(2026, 12, 17)).single.todosRead,
+          isFalse,
+        );
+        // Ten days on, the page unchanged: its to-dos are read all the same.
+        clock.advance(const Duration(days: 10));
+        await app.notion.sync();
+        final entry = app.notion.today().today.single;
+        expect(entry.title, 'Far ahead');
+        expect(
+          [for (final b in entry.blocks) b.name],
+          ['Vocabulary', 'Listening'],
+        );
+      },
+    );
+
+    test('blocks still to study are placed on the timeline', () async {
+      schedule.add(
+        'Evening mock',
+        DateTime(2026, 12, 8),
+        at: DateTime(2026, 12, 8, 19),
+        types: ['📝 Mock Test'],
+        todos: ['Full Mock Test (2h)'],
+      );
+      final app = await connected();
+      final now = DateTime(2026, 12, 7, 8, 2);
+      List<PlanSlot> slots(DateTime day) =>
+          app.notion.slotsFor(day, now: now, today: today);
+
+      // Today: one after another from the next five minutes.
+      final entry = app.notion.today().today.single;
+      final blocks = app.notion.blocksOf(entry);
+      var plan = slots(today);
+      expect([for (final p in plan) p.label], ['Vocabulary', 'Listening']);
+      expect(plan.first.start, DateTime(2026, 12, 7, 8, 5));
+      expect(plan.first.fixed, isFalse);
+      expect(
+        plan.first.end,
+        plan.first.start.add(Duration(minutes: blocks.first.wallMinutes)),
+      );
+      expect(
+        plan.last.start,
+        plan.first.end.add(Duration(minutes: blocks.first.split!.breakMinutes)),
+      );
+
+      // A block done is no longer planned.
+      app.notion.blockDone(app.notion.plan(entry, [entry.blocks.first])!, 0);
+      plan = slots(today);
+      expect([for (final p in plan) p.label], ['Listening']);
+      expect(plan.single.start, DateTime(2026, 12, 7, 8, 5));
+
+      // Tomorrow: only the session with a time, at that time.
+      plan = slots(DateTime(2026, 12, 8));
+      expect(plan.single.label, 'Full Mock Test');
+      expect(plan.single.start, DateTime(2026, 12, 8, 19));
+      expect(plan.single.fixed, isTrue);
+      expect(plan.single.end.difference(plan.single.start).inMinutes, 120);
+
+      // Days gone by: what was done is on the timeline already.
+      expect(slots(DateTime(2026, 12, 6)), isEmpty);
     });
   });
 }

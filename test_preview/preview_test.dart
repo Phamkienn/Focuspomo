@@ -421,6 +421,34 @@ void main() {
         today.subtract(const Duration(days: 3)),
         end: today.add(const Duration(days: 17)),
         status: 'In progress',
+      )
+      // Other days, for the calendar.
+      ..add(
+        'W2 · Listening focus',
+        today.subtract(const Duration(days: 1)),
+        status: 'Done',
+        types: ['🎧 Listening'],
+        todos: [
+          'Block 1 · Listening (20 min): long talks',
+          'Block 2 · Vocabulary (15 min)',
+        ],
+      )
+      ..add(
+        'W2 · Evening mock',
+        today.add(const Duration(days: 1)),
+        at: today.add(const Duration(days: 1, hours: 19)),
+        types: ['📝 Mock Test'],
+        todos: ['Full Mock Test (2h)'],
+      )
+      ..add(
+        'W2 · Review',
+        today.add(const Duration(days: 2)),
+        types: ['🔤 Vocabulary', '🎧 Listening'],
+        todos: [
+          'Block 1 · Vocabulary (15 min)',
+          'Block 2 · Listening (20 min)',
+          'Block 3 · Reading drill (30 min)',
+        ],
       );
     final services = await device.open();
     if (connect) {
@@ -460,6 +488,20 @@ void main() {
     await tester.tap(find.text('Bắt đầu cả buổi'));
     await frames(tester, 1400);
     await shoot('phone-session');
+    await close(tester, services);
+  });
+
+  testWidgets('screenshot calendar with the notion plan', (tester) async {
+    var services = await launchWithNotion(tester, const Size(384, 832), 3);
+    await tester.tap(find.byTooltip('Lịch'));
+    await frames(tester, 1200);
+    await shoot('phone-calendar-plan');
+    await close(tester, services);
+
+    services = await launchWithNotion(tester, const Size(1180, 820), 2);
+    await tester.tap(find.byTooltip('Lịch'));
+    await frames(tester, 1200);
+    await shoot('ipad-calendar-plan');
     await close(tester, services);
   });
 

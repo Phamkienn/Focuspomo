@@ -346,6 +346,7 @@ abstract final class NotionPages {
             if (t is Map && t['name'] is String) t['name'] as String,
       ],
       edited: edited is String ? edited : '',
+      at: ScheduleText.parseTime(date['start']),
     );
   }
 

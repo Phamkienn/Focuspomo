@@ -67,6 +67,8 @@ class ScheduleEntry {
     this.types = const [],
     this.blocks = const [],
     this.edited = '',
+    this.at,
+    this.read,
   });
 
   final String pageId;
@@ -90,6 +92,16 @@ class ScheduleEntry {
   /// Notion's last_edited_time, to know when the page must be read again.
   final String edited;
 
+  /// The time of day it is planned for (local), when its Due date has one.
+  final DateTime? at;
+
+  /// The [edited] stamp of the page when its to-dos were read; null when
+  /// they never were. [blocks] are up to date when it equals [edited].
+  final String? read;
+
+  /// The to-dos in [blocks] are those of the page as it is now.
+  bool get todosRead => read != null && read == edited;
+
   /// A goal over several days ("finish all 622 cards"): a banner, never
   /// split into cycles.
   bool get isGoal => endDay != null && endDay!.isAfter(day);
@@ -104,17 +116,22 @@ class ScheduleEntry {
     ];
   }
 
-  ScheduleEntry copyWith({List<ScheduleBlock>? blocks, String? status}) =>
-      ScheduleEntry(
-        pageId: pageId,
-        title: title,
-        day: day,
-        endDay: endDay,
-        status: status ?? this.status,
-        types: types,
-        blocks: blocks ?? this.blocks,
-        edited: edited,
-      );
+  ScheduleEntry copyWith({
+    List<ScheduleBlock>? blocks,
+    String? status,
+    String? read,
+  }) => ScheduleEntry(
+    pageId: pageId,
+    title: title,
+    day: day,
+    endDay: endDay,
+    status: status ?? this.status,
+    types: types,
+    blocks: blocks ?? this.blocks,
+    edited: edited,
+    at: at,
+    read: read ?? this.read,
+  );
 
   Map<String, Object?> toJson() => {
     'pageId': pageId,
@@ -125,6 +142,8 @@ class ScheduleEntry {
     'types': types,
     'blocks': [for (final b in blocks) b.toJson()],
     'edited': edited,
+    'at': at?.toUtc().toIso8601String(),
+    'read': read,
   };
 
   static ScheduleEntry? fromJson(Object? json) {
@@ -137,6 +156,12 @@ class ScheduleEntry {
     final blocks = json['blocks'];
     final status = json['status'];
     final edited = json['edited'];
+    final at = json['at'];
+    final read = json['read'];
+    final list = [
+      if (blocks is List)
+        for (final b in blocks) ?ScheduleBlock.fromJson(b),
+    ];
     return ScheduleEntry(
       pageId: pageId,
       title: title,
@@ -148,11 +173,15 @@ class ScheduleEntry {
           for (final t in types)
             if (t is String) t,
       ],
-      blocks: [
-        if (blocks is List)
-          for (final b in blocks) ?ScheduleBlock.fromJson(b),
-      ],
+      blocks: list,
       edited: edited is String ? edited : '',
+      at: at is String ? DateTime.tryParse(at)?.toLocal() : null,
+      read: read is String
+          ? read
+          // Saved before v0.7.0: to-dos found means they were read.
+          : !json.containsKey('read') && list.isNotEmpty && edited is String
+          ? edited
+          : null,
     );
   }
 
@@ -166,7 +195,9 @@ class ScheduleEntry {
       other.status == status &&
       listEquals(other.types, types) &&
       listEquals(other.blocks, blocks) &&
-      other.edited == edited;
+      other.edited == edited &&
+      other.at == at &&
+      other.read == read;
 
   @override
   int get hashCode => Object.hash(
@@ -178,6 +209,8 @@ class ScheduleEntry {
     Object.hashAll(types),
     Object.hashAll(blocks),
     edited,
+    at,
+    read,
   );
 }
 
@@ -339,5 +372,12 @@ abstract final class ScheduleText {
     }
     final t = DateTime.tryParse(value)?.toLocal();
     return t == null ? null : DateTime(t.year, t.month, t.day);
+  }
+
+  /// The local time of a Notion date with a time
+  /// ("2026-12-07T19:00:00.000+07:00"); null for a date alone.
+  static DateTime? parseTime(Object? value) {
+    if (value is! String || value.length <= 10) return null;
+    return DateTime.tryParse(value)?.toLocal();
   }
 }

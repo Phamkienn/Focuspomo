@@ -252,6 +252,16 @@ class NotionController extends ChangeNotifier
   static const staleAfter = Duration(minutes: 5);
   static const maxLog = 40;
 
+  /// The days kept from the Schedule: two weeks back (to see what was
+  /// planned in the calendar) and a month ahead.
+  static const pastDays = 14, aheadDays = 30;
+
+  /// To-dos read in each sync: of the days this close to today...
+  static const todoDays = 7;
+
+  /// ...and at most this many pages (the rest when their day is viewed).
+  static const maxReads = 16;
+
   final TasksController tasks;
   final KvStore _kv;
   final TokenStore _tokens;
@@ -558,17 +568,27 @@ class NotionController extends ChangeNotifier
 
   Future<String> _pull(NotionApi api, NotionLink link) async {
     final today = _today;
+    final from = addDays(today, -pastDays), to = addDays(today, aheadDays);
     final pages = await api.query(
       link.sourceId,
       filter: {
         'or': [
+          // Goals that started long ago, and unfinished sessions.
           {
             'property': link.props.status,
             'status': {'does_not_equal': link.done},
           },
           {
-            'property': link.props.date,
-            'date': {'equals': ScheduleText.dateKey(today)},
+            'and': [
+              {
+                'property': link.props.date,
+                'date': {'on_or_after': ScheduleText.dateKey(from)},
+              },
+              {
+                'property': link.props.date,
+                'date': {'on_or_before': ScheduleText.dateKey(to)},
+              },
+            ],
           },
         ],
       },
@@ -577,52 +597,110 @@ class NotionController extends ChangeNotifier
       ],
       properties: link.props.all,
     );
-    final from = addDays(today, -7), to = addDays(today, 14);
     final kept = <ScheduleEntry>[];
+    final old = {for (final e in _entries) e.pageId: e};
     for (final page in pages) {
-      final entry = NotionPages.entry(page, link.props);
+      var entry = NotionPages.entry(page, link.props);
       if (entry == null) continue;
       final keep = entry.isGoal
-          ? !entry.endDay!.isBefore(today) && !entry.day.isAfter(to)
+          ? !entry.endDay!.isBefore(from) && !entry.day.isAfter(to)
           : !entry.day.isBefore(from) && !entry.day.isAfter(to);
-      if (keep) kept.add(entry);
+      if (!keep) continue;
+      // The to-dos read before: up to date when the page has not changed
+      // since, else shown until they are read again.
+      final before = old[entry.pageId];
+      if (before != null && before.read != null) {
+        entry = entry.copyWith(blocks: before.blocks, read: before.read);
+      }
+      kept.add(entry);
     }
 
-    // Read the to-dos of the sessions that can be started now.
-    final old = {for (final e in _entries) e.pageId: e};
+    // Read the to-dos of the days around today, closest first; the next
+    // day with sessions too (shown when today has none).
     final upcoming = kept
         .where((e) => !e.isGoal && e.day.isAfter(today))
         .map((e) => e.day)
         .fold<DateTime?>(null, (a, b) => a == null || b.isBefore(a) ? b : a);
-    final hasToday = kept.any((e) => !e.isGoal && isSameDay(e.day, today));
-    var read = 0;
-    for (var i = 0; i < kept.length; i++) {
-      final e = kept[i];
-      if (e.isGoal) continue;
-      final wanted =
-          !e.day.isAfter(today) ||
-          (!hasToday && upcoming != null && isSameDay(e.day, upcoming));
-      if (!wanted) continue;
-      final before = old[e.pageId];
-      if (before != null && before.edited == e.edited && e.edited.isNotEmpty) {
-        kept[i] = e.copyWith(blocks: before.blocks);
-        continue;
-      }
-      if (read >= 12) continue;
-      read++;
-      kept[i] = e.copyWith(
-        blocks: NotionPages.todos(await api.children(e.pageId)),
-      );
-    }
+    int distance(ScheduleEntry e) => e.day.difference(today).inDays.abs();
+    final wanted = [
+      for (final e in kept)
+        if (!e.isGoal &&
+            !e.todosRead &&
+            (distance(e) <= todoDays ||
+                (upcoming != null && isSameDay(e.day, upcoming))))
+          e,
+    ]..sort((a, b) => distance(a).compareTo(distance(b)));
+    final previous = _entries;
     _entries = kept;
+    final int read;
+    try {
+      read = await _readTodos(api, wanted.take(maxReads));
+    } on Object {
+      _entries = previous;
+      rethrow;
+    }
     _syncedAt = _clock.now().toUtc();
     _saveCache();
-    final pageIds = {for (final e in kept) e.pageId};
+    final pageIds = {for (final e in _entries) e.pageId};
     _progress.removeWhere((pageId, _) => !pageIds.contains(pageId));
     _saveProgress();
     _ensureTags();
     final sessions = kept.where((e) => !e.isGoal).length;
     return 'Đã đọc $sessions buổi${read > 0 ? ' ($read trang mới)' : ''}.';
+  }
+
+  /// Reads the to-dos of [wanted] into [_entries]. Returns how many pages
+  /// were read.
+  Future<int> _readTodos(NotionApi api, Iterable<ScheduleEntry> wanted) async {
+    var read = 0;
+    for (final e in wanted.toList()) {
+      final blocks = NotionPages.todos(await api.children(e.pageId));
+      read++;
+      _entries = [
+        for (final x in _entries)
+          x.pageId == e.pageId ? x.copyWith(blocks: blocks, read: x.edited) : x,
+      ];
+    }
+    return read;
+  }
+
+  /// Reads the to-dos of the sessions on [days] not read yet (the calendar
+  /// asks when it shows days further away). Waits for a sync that runs.
+  Future<void> readDays(Iterable<DateTime> days) async {
+    if (!connected) return;
+    final running = _running;
+    if (running != null) await running;
+    List<ScheduleEntry> missing() => [
+      for (final e in _entries)
+        if (!e.isGoal && !e.todosRead && days.any((d) => isSameDay(d, e.day)))
+          e,
+    ];
+    if (missing().isEmpty || _running != null) return;
+    _running = _readDays(missing()).whenComplete(() {
+      _running = null;
+      _changed();
+    });
+    return _running;
+  }
+
+  Future<void> _readDays(List<ScheduleEntry> wanted) async {
+    _changed();
+    final token = await _tokens.read();
+    if (token == null || token.isEmpty || _link == null || _disposed) return;
+    final api = _api(token);
+    try {
+      final read = await _readTodos(api, wanted.take(maxReads));
+      _saveCache();
+      _ensureTags();
+      if (read > 0) _addLog('Đã đọc to-do của $read buổi (lịch).');
+    } on NotionException catch (e) {
+      // Offline...: the calendar shows the rows without their to-dos.
+      _addLog('Không đọc được to-do: ${e.message}', ok: false);
+    } on _Closed {
+      // The app closed in the middle.
+    } finally {
+      api.close();
+    }
   }
 
   /// Sends queued writes in order. Stops at the first one that may work
@@ -770,9 +848,11 @@ class NotionController extends ChangeNotifier
       for (final e in sessions)
         if (isSameDay(e.day, day)) e,
     ];
+    final weekAgo = addDays(day, -7);
     final overdue = [
       for (final e in sessions)
-        if (e.day.isBefore(day) && !_isFinished(e)) e,
+        if (e.day.isBefore(day) && !e.day.isBefore(weekAgo) && !_isFinished(e))
+          e,
     ];
     var upcoming = <ScheduleEntry>[];
     if (todays.isEmpty) {

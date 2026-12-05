@@ -10,14 +10,22 @@ import '../../domain/task.dart';
 import '../../domain/timer_engine.dart';
 import '../../theme/pomo_theme.dart';
 import '../../theme/tokens.dart';
+import 'day_plan.dart';
 import 'notion_controller.dart';
 import 'notion_screen.dart';
 
 /// "Hôm nay": today's study sessions from the Notion Schedule, with the
 /// suggested cycle splits and "Bắt đầu cả buổi".
-Future<void> showTodaySheet(BuildContext context) {
+///
+/// With [day] (from the calendar), the sessions of that day instead; they
+/// can be started too, ahead of time or late.
+Future<void> showTodaySheet(BuildContext context, {DateTime? day}) {
   final notion = AppScope.of(context).notion;
-  if (notion.connected && !notion.syncing) notion.sync();
+  if (day != null) {
+    notion.readDays([day]);
+  } else if (notion.connected && !notion.syncing) {
+    notion.sync();
+  }
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -29,7 +37,7 @@ Future<void> showTodaySheet(BuildContext context) {
       initialChildSize: 0.85,
       minChildSize: 0.4,
       maxChildSize: 0.95,
-      builder: (context, scroll) => _TodaySheet(scroll: scroll),
+      builder: (context, scroll) => _TodaySheet(scroll: scroll, day: day),
     ),
   );
 }
@@ -39,9 +47,12 @@ String minutesText((int, int) m) =>
     m.$1 == m.$2 ? '${m.$1} phút' : '${m.$1}–${m.$2} phút';
 
 class _TodaySheet extends StatefulWidget {
-  const _TodaySheet({required this.scroll});
+  const _TodaySheet({required this.scroll, this.day});
 
   final ScrollController scroll;
+
+  /// Another day than today, from the calendar.
+  final DateTime? day;
 
   @override
   State<_TodaySheet> createState() => _TodaySheetState();
@@ -159,8 +170,15 @@ class _TodaySheetState extends State<_TodaySheet> {
         final plan = notion.today();
         final idle = services.timer.state.phase == TimerPhase.idle;
         final at = notion.syncedAt;
+        final day = widget.day;
+        final other = day != null && !isSameDay(day, plan.day);
         final subtitle = [
-          '${weekdayLong(plan.day)} ${dayMonth(plan.day)}',
+          if (!other)
+            '${weekdayLong(plan.day)} ${dayMonth(plan.day)}'
+          else if (day.isBefore(plan.day))
+            'đã qua ${plan.day.difference(day).inDays} ngày'
+          else
+            'còn ${day.difference(plan.day).inDays} ngày',
           if (notion.syncing)
             'đang đồng bộ…'
           else if (at != null)
@@ -178,6 +196,29 @@ class _TodaySheetState extends State<_TodaySheet> {
           onChooseTag: _chooseTag,
           onStart: (blocks) => _start(e, blocks),
         );
+        if (other) {
+          final entries = notion.entriesOn(day);
+          return ListView(
+            controller: widget.scroll,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+            children: [
+              _Title(
+                title: '${weekdayLong(day)} ${dayMonth(day)}',
+                subtitle: subtitle,
+              ),
+              if (notion.problem != null)
+                _Note(text: notion.problem!, color: PomoTokens.today),
+              for (final goal in notion.goalsOn(day))
+                _GoalBanner(goal: goal, today: plan.day),
+              if (entries.isEmpty)
+                _Note(
+                  text: 'Ngày này không có buổi nào trong Schedule.',
+                  color: c.textSecondary,
+                ),
+              for (final e in entries) entryCard(e),
+            ],
+          );
+        }
         return ListView(
           controller: widget.scroll,
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),

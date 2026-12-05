@@ -9,12 +9,15 @@ import '../../core/formats.dart';
 import '../../domain/focus_session.dart';
 import '../../theme/pomo_theme.dart';
 import '../../theme/tokens.dart';
+import '../notion/day_plan.dart';
 import 'day_layout.dart';
 
 /// Hours down the side, one column per day, a colored block per session.
 ///
 /// Opens scrolled to the first session in view (or to the current hour).
 /// The blocks fade in a moment after the page. A red line marks now.
+/// Blocks of the Notion plan not studied yet are dashed outlines behind
+/// the sessions ([plans]).
 class Timeline extends StatefulWidget {
   const Timeline({
     super.key,
@@ -22,6 +25,8 @@ class Timeline extends StatefulWidget {
     required this.sessions,
     required this.now,
     required this.onTapGroup,
+    this.plans = const [],
+    this.onTapPlan,
     this.hourHeight = 72,
     this.dayStartHour = 0,
   });
@@ -38,6 +43,10 @@ class Timeline extends StatefulWidget {
 
   /// A block was tapped: one session, or a run of them.
   final ValueChanged<SessionGroup> onTapGroup;
+
+  /// Planned blocks (from Notion) still to study.
+  final List<PlanSlot> plans;
+  final ValueChanged<PlanSlot>? onTapPlan;
   final double hourHeight;
 
   /// Room for the hour labels.
@@ -128,6 +137,15 @@ class _TimelineState extends State<Timeline>
         firstMinute = math.min(firstMinute ?? minute, minute);
       }
     }
+    if (firstMinute == null) {
+      for (final p in widget.plans) {
+        final minute = math.max(
+          0.0,
+          p.start.difference(_begins(p.day)).inMinutes * 1.0,
+        );
+        firstMinute = math.min(firstMinute ?? minute, minute);
+      }
+    }
     final today = logicalDay(now, widget.dayStartHour);
     final todayInView = widget.days.any((d) => isSameDay(d, today));
     // A whole hour at the top, its label clear of the faded edge.
@@ -159,8 +177,40 @@ class _TimelineState extends State<Timeline>
         final dayHeight = 24 * widget.hourHeight;
         final minMinutes = Timeline.minBlockHeight / _perMinute;
 
-        final groups = groupSessions(widget.sessions);
         final blocks = <Positioned>[];
+        for (final (n, p) in widget.plans.indexed) {
+          final i = widget.days.indexWhere((d) => isSameDay(d, p.day));
+          if (i < 0) continue;
+          final from = p.start.difference(_begins(p.day)).inMinutes;
+          if (from < 0 || from >= 24 * 60) continue;
+          final top = Timeline._padTop + from * _perMinute;
+          final height = math.min(
+            math.max(
+              p.end.difference(p.start).inMinutes * _perMinute,
+              Timeline.minBlockHeight,
+            ),
+            Timeline._padTop + dayHeight - top,
+          );
+          final onTap = widget.onTapPlan;
+          blocks.add(
+            Positioned(
+              key: ValueKey('plan ${p.pageId} $n@$i'),
+              left: Timeline.gutter + i * columnWidth,
+              top: top,
+              width: columnWidth,
+              height: height,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(2, 1, 2, 1),
+                child: PlanBlock(
+                  slot: p,
+                  onTap: onTap == null ? null : () => onTap(p),
+                ),
+              ),
+            ),
+          );
+        }
+
+        final groups = groupSessions(widget.sessions);
         for (var i = 0; i < columns; i++) {
           final begins = _begins(widget.days[i]);
           final placed = layoutDay(
@@ -468,6 +518,145 @@ class SessionBlock extends StatelessWidget {
             ),
     );
   }
+}
+
+/// A block of the Notion plan not studied yet: a dashed outline in its
+/// tag's color, "dự kiến" when only estimated from now.
+class PlanBlock extends StatelessWidget {
+  const PlanBlock({super.key, required this.slot, this.onTap});
+
+  final PlanSlot slot;
+  final VoidCallback? onTap;
+
+  static String semanticsLabel(PlanSlot p) =>
+      '${p.fixed ? 'Kế hoạch' : 'Dự kiến'}: ${p.label}, '
+      '${hourMinute(p.start)} đến ${hourMinute(p.end)}, ${p.detail}';
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.pomo;
+    final color = slot.color == null ? c.textSecondary : Color(slot.color!);
+    final title = TextStyle(
+      fontSize: 12.5,
+      fontWeight: FontWeight.w900,
+      color: c.textPrimary.withValues(alpha: 0.85),
+      height: 1.15,
+    );
+    final detail = TextStyle(
+      fontSize: 11.5,
+      fontWeight: FontWeight.w700,
+      color: c.textSecondary,
+      height: 1.15,
+    );
+    final when = slot.fixed ? hourMinute(slot.start) : 'dự kiến';
+    return Semantics(
+      button: onTap != null,
+      label: semanticsLabel(slot),
+      excludeSemantics: true,
+      child: CustomPaint(
+        painter: _DashedPainter(color: color),
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: BorderRadius.circular(10),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final narrow = box.maxWidth < 64;
+                final oneLine = box.maxHeight < 38;
+                return Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: narrow ? 4 : 8,
+                    vertical: oneLine ? 2 : 5,
+                  ),
+                  child: ClipRect(
+                    child: OverflowBox(
+                      alignment: oneLine
+                          ? Alignment.centerLeft
+                          : Alignment.topLeft,
+                      maxHeight: double.infinity,
+                      child: oneLine
+                          ? Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(text: slot.label, style: title),
+                                  if (!narrow)
+                                    TextSpan(
+                                      text: '  $when · ${slot.detail}',
+                                      style: detail,
+                                    ),
+                                ],
+                              ),
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.clip,
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  slot.label,
+                                  style: title,
+                                  maxLines: narrow ? 2 : 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  narrow
+                                      ? slot.detail
+                                      : '$when · ${slot.detail}',
+                                  style: detail,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  overflow: TextOverflow.clip,
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedPainter extends CustomPainter {
+  _DashedPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rrect = RRect.fromRectAndRadius(
+      (Offset.zero & size).deflate(0.75),
+      const Radius.circular(10),
+    );
+    canvas.drawRRect(rrect, Paint()..color = color.withValues(alpha: 0.10));
+    final outline = Path()..addRRect(rrect);
+    final dashes = Path();
+    for (final metric in outline.computeMetrics()) {
+      for (var d = 0.0; d < metric.length; d += 9) {
+        dashes.addPath(
+          metric.extractPath(d, math.min(d + 5, metric.length)),
+          Offset.zero,
+        );
+      }
+    }
+    canvas.drawPath(
+      dashes,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..color = color.withValues(alpha: 0.8),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_DashedPainter old) => old.color != color;
 }
 
 class _BlockPainter extends CustomPainter {

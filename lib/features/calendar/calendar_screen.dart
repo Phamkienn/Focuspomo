@@ -7,6 +7,10 @@ import '../../theme/pomo_theme.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/pill_segments.dart';
 import '../../widgets/round_icon_button.dart';
+import '../notion/day_plan.dart';
+import '../notion/notion_controller.dart';
+import '../notion/today_sheet.dart';
+import 'plan_lane.dart';
 import 'session_group_sheet.dart';
 import 'session_sheet.dart';
 import 'timeline.dart';
@@ -27,6 +31,10 @@ enum CalendarSpan {
 /// One day on phones, the whole week on tablets and Windows. Back-to-back
 /// sessions of a task make one block. Tap a block to change or delete its
 /// sessions; "+" adds one done without the timer.
+///
+/// With Notion connected, each day's Schedule sessions sit above the
+/// timeline ([PlanLane]) and the blocks still to study are dashed on it;
+/// the days ahead can be opened too, up to a month.
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key, required this.onBack});
 
@@ -44,6 +52,21 @@ class _CalendarScreenState extends State<CalendarScreen> {
   /// The day in focus (local midnight). Null means today.
   DateTime? _day;
 
+  /// The days whose to-dos were asked for last.
+  String? _asked;
+
+  /// Reads the to-dos of [days] when they are not in the local copy (a
+  /// day further away than a week).
+  void _readSoon(NotionController notion, List<DateTime> days) {
+    if (!notion.connected) return;
+    final key = days.map((d) => d.toIso8601String()).join(',');
+    if (key == _asked) return;
+    _asked = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) notion.readDays(days);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final services = AppScope.of(context);
@@ -54,6 +77,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
           listenable: Listenable.merge([
             services.settings,
             services.timer.sessionsVersion,
+            services.notion,
           ]),
           builder: (context, _) => LayoutBuilder(
             builder: (context, box) => _page(context, services, box.maxWidth),
@@ -67,7 +91,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final now = services.clock.now().toLocal();
     final hour = services.settings.value.dayStartHour;
     final today = logicalDay(now, hour);
-    final day = _day ?? today;
+    final notion = services.notion;
+    // The plan can be seen ahead; sessions only up to today.
+    final latest = notion.connected
+        ? addDays(today, NotionController.aheadDays)
+        : today;
+    final day = _day == null || _day!.isAfter(latest) ? today : _day!;
     final wide = width >= 600;
     final span = _span ?? (wide ? CalendarSpan.week : CalendarSpan.day);
     final weekStart = startOfWeek(
@@ -91,6 +120,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
       (s) =>
           s.end.toLocal().isAfter(begins) && s.start.toLocal().isBefore(ends),
     );
+    final hasPlan =
+        notion.connected && days.any((d) => notion.entriesOn(d).isNotEmpty);
+    final plans = notion.connected
+        ? [for (final d in days) ...notion.slotsFor(d, now: now, today: today)]
+        : const <PlanSlot>[];
+    final ahead = day.isAfter(today);
+    _readSoon(notion, days);
+    void openPlan(DateTime d) => showTodaySheet(context, day: d);
 
     void show(DateTime d, {CalendarSpan? as}) => setState(() {
       _day = isSameDay(d, today) ? null : d;
@@ -105,16 +142,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
           wide: wide,
           onBack: widget.onBack,
           onSpan: (s) => setState(() => _span = s),
-          onAdd: () => showSessionSheet(context, day: day),
+          onAdd: ahead ? null : () => showSessionSheet(context, day: day),
         ),
         _WeekStepper(
           weekStart: weekStart,
-          canGoForward:
-              addDays(weekStart, 7).isBefore(today) ||
-              isSameDay(addDays(weekStart, 7), today),
+          canGoForward: !addDays(weekStart, 7).isAfter(latest),
           onStep: (weeks) {
             final next = addDays(day, 7 * weeks);
-            show(next.isAfter(today) ? today : next);
+            show(next.isAfter(latest) ? latest : next);
           },
           onToday: isSameDay(day, today) ? null : () => show(today),
         ),
@@ -122,10 +157,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
           week: week,
           inView: days,
           today: today,
+          latest: latest,
           // In the week view a day opens on its own.
           onTap: (d) =>
               show(d, as: span == CalendarSpan.week ? CalendarSpan.day : null),
         ),
+        PlanLane(days: days, onOpen: openPlan),
         Expanded(
           child: Stack(
             children: [
@@ -136,13 +173,16 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   days: days,
                   dayStartHour: hour,
                   sessions: sessions,
+                  plans: plans,
+                  onTapPlan: (p) => openPlan(p.day),
                   now: () => services.clock.now().toLocal(),
                   onTapGroup: (g) => g.isSingle
                       ? showSessionSheet(context, session: g.first)
                       : showSessionGroupSheet(context, g),
                 ),
               ),
-              if (empty)
+              // The plan above says enough about a day without sessions.
+              if (empty && !hasPlan)
                 Positioned(
                   top: 18,
                   left: 0,
@@ -150,7 +190,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   child: IgnorePointer(
                     child: Center(
                       child: _EmptyNote(
-                        span == CalendarSpan.day
+                        ahead && span == CalendarSpan.day
+                            ? 'Không có kế hoạch cho ngày này'
+                            : span == CalendarSpan.day
                             ? 'Chưa có phiên nào trong ngày này'
                             : 'Chưa có phiên nào trong những ngày này',
                       ),
@@ -180,7 +222,9 @@ class _Header extends StatelessWidget {
   final bool wide;
   final VoidCallback onBack;
   final ValueChanged<CalendarSpan> onSpan;
-  final VoidCallback onAdd;
+
+  /// Null on a day ahead: sessions are only added once done.
+  final VoidCallback? onAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -397,12 +441,16 @@ class _DayStrip extends StatelessWidget {
     required this.week,
     required this.inView,
     required this.today,
+    required this.latest,
     required this.onTap,
   });
 
   final List<DateTime> week;
   final List<DateTime> inView;
   final DateTime today;
+
+  /// The last day that can be opened (today, or a month ahead with Notion).
+  final DateTime latest;
   final ValueChanged<DateTime> onTap;
 
   @override
@@ -425,6 +473,7 @@ class _DayStrip extends StatelessWidget {
                   isToday: isSameDay(d, today),
                   inView: inView.any((v) => isSameDay(v, d)),
                   future: d.isAfter(today),
+                  enabled: !d.isAfter(latest),
                   onTap: () => onTap(d),
                 ),
               ),
@@ -441,6 +490,7 @@ class _DayChip extends StatelessWidget {
     required this.isToday,
     required this.inView,
     required this.future,
+    required this.enabled,
     required this.onTap,
   });
 
@@ -448,6 +498,9 @@ class _DayChip extends StatelessWidget {
   final bool isToday;
   final bool inView;
   final bool future;
+
+  /// A day ahead can be opened when the Notion plan reaches it.
+  final bool enabled;
   final VoidCallback onTap;
 
   @override
@@ -463,17 +516,23 @@ class _DayChip extends StatelessWidget {
       ink = c.textPrimary;
     } else {
       fill = c.textSecondary.withValues(alpha: 0.08);
-      ink = c.textSecondary.withValues(alpha: future ? 0.45 : 1);
+      ink = c.textSecondary.withValues(
+        alpha: !enabled
+            ? 0.45
+            : future
+            ? 0.8
+            : 1,
+      );
     }
     return Semantics(
-      button: !future,
+      button: enabled,
       selected: inView,
       label:
           '${weekdayLong(day)} ${dayMonth(day)}${isToday ? ', hôm nay' : ''}',
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: future ? null : onTap,
+        onTap: enabled ? onTap : null,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           height: 52,

@@ -2,9 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pomo/app.dart';
 import 'package:pomo/app_services.dart';
+import 'package:pomo/core/formats.dart';
 import 'package:pomo/domain/timer_engine.dart';
 import 'package:pomo/features/notion/notion_screen.dart';
 import 'package:pomo/features/settings/settings_screen.dart';
+import 'package:pomo/widgets/round_icon_button.dart';
 
 import '../support/fake_schedule.dart';
 import '../support/test_app.dart';
@@ -41,6 +43,12 @@ void main() {
         today,
         end: today.add(const Duration(days: 20)),
         status: 'In progress',
+      )
+      ..add(
+        'W2 · Next week',
+        today.add(const Duration(days: 7)),
+        types: ['🎧 Listening'],
+        todos: ['Block 1 · Listening (30 min)'],
       );
   });
 
@@ -163,6 +171,51 @@ void main() {
     await tester.tap(find.text('Rời buổi này'));
     await settle(tester);
     expect(app.timer.run, isNull);
+    await close(tester);
+  });
+
+  testWidgets('the calendar shows the plan of each day, the days ahead too', (
+    tester,
+  ) async {
+    await launch(tester);
+    await connect(tester);
+    await tester.tap(find.byTooltip('Về đồng hồ'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Lịch'));
+    await settle(tester);
+
+    // Today's session above the timeline: its blocks and what is left.
+    final today = find.bySemanticsLabel(RegExp(r'^W1 · Practice, 0 trên 3'));
+    expect(today, findsOneWidget);
+    expect(find.text('còn 55 phút'), findsOneWidget);
+    await tester.tap(today);
+    await settle(tester);
+    expect(find.text('Hôm nay'), findsOneWidget);
+    expect(find.text('Bắt đầu cả buổi'), findsOneWidget);
+    await tester.tapAt(const Offset(200, 20));
+    await settle(tester);
+
+    // A week ahead: the plan, and nothing to add yet.
+    await tester.tap(find.byTooltip('Tuần sau'));
+    await settle(tester);
+    final add = tester.widget<RoundIconButton>(
+      find.ancestor(
+        of: find.byTooltip('Thêm phiên'),
+        matching: find.byType(RoundIconButton),
+      ),
+    );
+    expect(add.onPressed, isNull);
+    expect(find.text('Chưa có phiên nào trong ngày này'), findsNothing);
+    final next = find.bySemanticsLabel(RegExp(r'^W2 · Next week'));
+    expect(next, findsOneWidget);
+    await tester.tap(next);
+    await settle(tester);
+    final now = DateTime.now();
+    final day = DateTime(now.year, now.month, now.day + 7);
+    expect(find.text('${weekdayLong(day)} ${dayMonth(day)}'), findsWidgets);
+    expect(find.textContaining('còn 7 ngày'), findsOneWidget);
+    expect(find.text('Listening'), findsWidgets);
+    expect(find.text('Bắt đầu cả buổi'), findsOneWidget);
     await close(tester);
   });
 }

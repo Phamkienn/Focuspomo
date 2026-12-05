@@ -41,6 +41,7 @@ class FakeSchedule {
     String title,
     DateTime day, {
     DateTime? end,
+    DateTime? at,
     String status = 'Not started',
     List<String> types = const [],
     List<String> todos = const [],
@@ -50,6 +51,7 @@ class FakeSchedule {
       title: title,
       day: day,
       end: end,
+      at: at,
       status: status,
       types: types,
       todos: [for (final text in todos) FakeTodo(_id(), text)],
@@ -184,18 +186,25 @@ class FakeSchedule {
   }
 
   /// The filter the app sends: (Status ≠ Done) or (Due date = day).
+  /// Notion's filter rules, as far as the app uses them: or/and, status
+  /// does_not_equal, date equals / on_or_after / on_or_before (a range is
+  /// compared by its start).
   static bool _matches(FakePage p, Object? filter) {
     if (filter is! Map) return true;
-    final any = filter['or'] as List;
-    for (final f in any.cast<Map<String, Object?>>()) {
-      if (f['status'] case {'does_not_equal': final String done}) {
-        if (p.status != done) return true;
-      }
-      if (f['date'] case {'equals': final String day}) {
-        if (ScheduleText.dateKey(p.day) == day) return true;
-      }
+    if (filter['or'] case final List<Object?> any) {
+      return any.any((f) => _matches(p, f));
     }
-    return false;
+    if (filter['and'] case final List<Object?> all) {
+      return all.every((f) => _matches(p, f));
+    }
+    final day = ScheduleText.dateKey(p.day);
+    return switch (filter) {
+      {'status': {'does_not_equal': final String done}} => p.status != done,
+      {'date': {'equals': final String d}} => day == d,
+      {'date': {'on_or_after': final String d}} => day.compareTo(d) >= 0,
+      {'date': {'on_or_before': final String d}} => day.compareTo(d) <= 0,
+      _ => throw ArgumentError('filter the fake does not know: $filter'),
+    };
   }
 
   /// Every request asked only for the four columns (never Assignee).
@@ -216,12 +225,16 @@ class FakePage {
     required this.types,
     required this.todos,
     this.end,
+    this.at,
   });
 
   final String id;
   final String title;
   final DateTime day;
   final DateTime? end;
+
+  /// A time of day on [day] (the Due date then has one).
+  final DateTime? at;
   String status;
   final List<String> types;
   final List<FakeTodo> todos;
@@ -240,7 +253,7 @@ class FakePage {
         'id': FakeSchedule.dateId,
         'type': 'date',
         'date': {
-          'start': ScheduleText.dateKey(day),
+          'start': at?.toIso8601String() ?? ScheduleText.dateKey(day),
           'end': end == null ? null : ScheduleText.dateKey(end!),
           'time_zone': null,
         },
