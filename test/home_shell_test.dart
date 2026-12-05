@@ -185,7 +185,7 @@ void main() {
     await tester.fling(find.text('25:00'), const Offset(0, -300), 1500);
     await frames(tester);
     expect(summary(), findsNothing);
-    expect(find.text('Giữ để dừng'), findsOneWidget);
+    expect(find.text('Giữ 10 giây để dừng'), findsOneWidget);
     await close(tester);
   });
 }

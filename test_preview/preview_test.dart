@@ -139,11 +139,30 @@ void main() {
   ]) {
     testWidgets('screenshot $name', (tester) async {
       final services = await launch(tester, size, dpr, Brightness.light);
+      // The phone blocks two apps: its details are the longest (v1.0.0).
+      if (name.startsWith('phone')) {
+        services.blocker.setList(
+          const BlockList()
+              .withApp(
+                BlockedApp(id: 'com.zhiliaoapp.musically', label: 'TikTok'),
+              )
+              .withApp(
+                BlockedApp(id: 'com.google.android.youtube', label: 'YouTube'),
+              ),
+        );
+      }
       await tester.tap(find.text('Bắt đầu'));
       await tester.pump();
       await tester.pump(const Duration(minutes: 7, seconds: 12));
       await tester.pump(const Duration(milliseconds: 400));
       await shoot(name);
+      if (name.startsWith('phone')) {
+        await tester.tap(find.widgetWithText(FilledButton, 'Tạm dừng'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 48));
+        await tester.pump(const Duration(milliseconds: 400));
+        await shoot('phone-landscape-paused');
+      }
       await close(tester, services);
     });
   }

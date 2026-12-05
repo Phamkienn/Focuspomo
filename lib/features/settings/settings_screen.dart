@@ -204,8 +204,8 @@ class SettingsScreen extends StatelessWidget {
                                   icon: Icons.lock_clock_rounded,
                                   title: 'Nghiêm ngặt',
                                   subtitle:
-                                      'Khi đang chặn: giữ 10 giây mới dừng '
-                                      'được, không sửa danh sách',
+                                      'Khi đang chặn: không sửa danh sách, '
+                                      'nghỉ cũng phải giữ 10 giây mới dừng',
                                   value: s.strictBlock,
                                   onChanged: locked
                                       ? null

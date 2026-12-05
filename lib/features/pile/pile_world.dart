@@ -101,6 +101,57 @@ class PileWorld {
   set size(Size value) {
     if (value == _size) return;
     _size = value;
+    _keepInside();
+    wake();
+  }
+
+  /// The screen's picture turned by [quarterTurns] (counted like the
+  /// screen rotation in tilt.dart: the picture of rotation r + 1 is that of
+  /// r turned a quarter left) and the box is now [newSize].
+  ///
+  /// Every tomato keeps its place in the world, so a pile resting on the
+  /// side that went down stays at the bottom, instead of being squeezed
+  /// against whatever side of the new box is nearest.
+  void turn(int quarterTurns, Size newSize) {
+    final d = quarterTurns % 4;
+    final w = _size.width, h = _size.height;
+    if (d != 0 && w > 0 && h > 0) {
+      for (final b in bodies) {
+        var u = b.x / w, v = b.y / h, vx = b.vx, vy = b.vy;
+        var edge = b.entering;
+        for (var i = 0; i < d; i++) {
+          (u, v) = (v, 1 - u);
+          (vx, vy) = (vy, -vx);
+          edge = switch (edge) {
+            PileEdge.left => PileEdge.bottom,
+            PileEdge.top => PileEdge.left,
+            PileEdge.right => PileEdge.top,
+            PileEdge.bottom => PileEdge.right,
+            null => null,
+          };
+        }
+        b
+          ..x = u * newSize.width
+          ..y = v * newSize.height
+          ..vx = vx
+          ..vy = vy
+          ..angle = (b.angle - d * math.pi / 2) % (2 * math.pi)
+          ..entering = edge;
+      }
+      var g = _gravityDir;
+      for (var i = 0; i < d; i++) {
+        g = Offset(g.dy, -g.dx);
+      }
+      _gravityDir = g;
+      _warm = {}; // contacts change
+    }
+    _size = newSize;
+    _keepInside();
+    wake();
+  }
+
+  void _keepInside() {
+    final value = _size;
     for (final b in bodies) {
       if (b.entering != PileEdge.left) b.x = math.max(b.x, b.radius);
       if (b.entering != PileEdge.right) {
@@ -111,7 +162,6 @@ class PileWorld {
         b.y = math.min(b.y, math.max(b.radius, value.height - b.radius));
       }
     }
-    wake();
   }
 
   Offset get gravityDirection => _gravityDir;

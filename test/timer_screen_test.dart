@@ -1,12 +1,16 @@
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show FilledButton;
+import 'package:material_ui/material_ui.dart'
+    show FilledButton, LinearProgressIndicator;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pomo/app.dart';
 import 'package:pomo/app_services.dart';
+import 'package:pomo/domain/block_list.dart';
 import 'package:pomo/domain/timer_engine.dart';
 import 'package:pomo/features/tasks/task_editor_screen.dart';
+import 'package:pomo/features/timer/cycle_dots.dart';
 import 'package:pomo/features/timer/duration_ruler.dart';
 import 'package:pomo/features/timer/tomato_mascot.dart';
+import 'package:pomo/services/app_blocker.dart';
 
 import 'support/test_app.dart';
 
@@ -45,10 +49,10 @@ void main() {
 
   Future<void> holdToStop(WidgetTester tester) async {
     final gesture = await tester.startGesture(
-      tester.getCenter(find.text('Giữ để dừng')),
+      tester.getCenter(find.text('Giữ 10 giây để dừng')),
     );
     await tester.pump(); // the hold animation starts on this frame
-    await tester.pump(const Duration(milliseconds: 1600));
+    await tester.pump(const Duration(milliseconds: 10100));
     await gesture.up();
     await settle(tester);
   }
@@ -74,7 +78,7 @@ void main() {
     await tester.tap(find.text('Bắt đầu'));
     await settle(tester);
     expect(find.text('25:00'), findsOneWidget);
-    expect(find.text('Giữ để dừng'), findsOneWidget);
+    expect(find.text('Giữ 10 giây để dừng'), findsOneWidget);
     expect(find.text('Học tập · cycle 1/4'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 1));
@@ -209,10 +213,11 @@ void main() {
     await settle(tester);
 
     final gesture = await tester.startGesture(
-      tester.getCenter(find.text('Giữ để dừng')),
+      tester.getCenter(find.text('Giữ 10 giây để dừng')),
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
+    // Even 9 seconds is not enough.
+    await tester.pump(const Duration(seconds: 9));
     await gesture.up();
     await settle(tester);
     expect(app.timer.state.phase, TimerPhase.focus);
@@ -449,6 +454,73 @@ void main() {
 
       await tester.tap(find.text('Nghỉ ngắn 5 phút'));
       await settle(tester);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  }
+
+  // A phone on its side has little height: the details, the pause row and
+  // the hold bar each keep their own place (v1.0.0).
+  const sideways = <String, (Size, double)>{
+    'Samsung': (Size(832, 384), 2.8125),
+    'Samsung with its bars': (Size(780, 360), 2.8125),
+    'wider phone': (Size(915, 412), 2.625),
+    'iPad': (Size(1180, 820), 2),
+    'small window': (Size(560, 320), 1),
+  };
+  for (final MapEntry(key: name, value: (size, dpr)) in sideways.entries) {
+    testWidgets('on its side nothing overlaps: $name', (tester) async {
+      // The longest details: cycles and a note that blocking has no
+      // permission yet.
+      device.blocker.current = const BlockerStatus();
+      final app = await launch(tester, size: size, dpr: dpr);
+      app.blocker.setList(
+        const BlockList().withApp(
+          const BlockedApp(id: 'com.zhiliaoapp.musically', label: 'TikTok'),
+        ),
+      );
+      await tester.tap(find.text('Bắt đầu'));
+      await settle(tester);
+
+      void expectApart(List<Finder> parts) {
+        final rects = [for (final f in parts) tester.getRect(f)];
+        for (var i = 0; i < rects.length; i++) {
+          expect(rects[i].top, greaterThanOrEqualTo(0), reason: '${parts[i]}');
+          expect(rects[i].bottom, lessThanOrEqualTo(size.height));
+          for (var j = i + 1; j < rects.length; j++) {
+            expect(
+              rects[i].overlaps(rects[j]),
+              isFalse,
+              reason: '${parts[i]} ${rects[i]} and ${parts[j]} ${rects[j]}',
+            );
+          }
+        }
+      }
+
+      final details = [
+        find.text('Học tập · cycle 1/4'),
+        find.byType(CycleDots),
+        find.text('Chưa bật quyền chặn app'),
+      ];
+      final hold = [
+        find.byType(LinearProgressIndicator),
+        find.text('Giữ 10 giây để dừng'),
+      ];
+      expectApart([
+        ...details,
+        find.widgetWithText(FilledButton, 'Tạm dừng'),
+        find.textContaining('tối đa'),
+        ...hold,
+      ]);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Tạm dừng'));
+      await settle(tester);
+      expectApart([
+        ...details,
+        find.widgetWithText(FilledButton, 'Tiếp tục'),
+        find.textContaining('Tự chạy tiếp sau'),
+        ...hold,
+      ]);
       expect(tester.takeException(), isNull);
       await close(tester);
     });

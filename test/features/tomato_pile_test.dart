@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pomo/features/pile/pile_world.dart';
 import 'package:pomo/features/pile/tilt.dart';
 import 'package:pomo/features/pile/tomato_pile.dart';
 import 'package:pomo/core/dates.dart';
@@ -21,8 +22,14 @@ class FakeTilt implements TiltSource {
     return controller.stream;
   }
 
+  /// Like an iPad: answers for the old way round just after a turn.
+  bool lags = false;
+
   @override
   Future<int?> screenRotation() async => rotation;
+
+  @override
+  bool get rotationLags => lags;
 }
 
 List<PileTomato> tomatoes(int count, {int from = 0, bool sad = false}) => [
@@ -314,6 +321,92 @@ void main() {
 
       await tester.pumpWidget(pile(tomatoes(6), active: false, tilt: tilt));
       expect(tilt.controller.hasListener, isFalse);
+    });
+
+    testWidgets('an iPad turned to portrait keeps the pile at the bottom', (
+      tester,
+    ) async {
+      // Landscape, turned a quarter left: the world's down is the device's
+      // right edge (x). The iPad answers for the old way round for a while.
+      final tilt = FakeTilt()
+        ..rotation = 1
+        ..lags = true;
+      addTearDown(tilt.controller.close);
+      tester.view.physicalSize = const Size(1180, 820);
+      tester.view.display.size = const Size(1180, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(pile(tomatoes(12), tilt: tilt));
+      final state = tester.state<TomatoPileState>(find.byType(TomatoPile));
+      Future<void> hold((double, double, double) reading, int ms) async {
+        for (var t = 0; t < ms; t += 20) {
+          tilt.controller.add(reading);
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+      }
+
+      await hold((9.81, 0.0, 0.0), 1500);
+      final world = state.world!;
+      for (final b in world.bodies) {
+        expect(b.y, greaterThan(820 * 0.5), reason: 'resting on the floor');
+      }
+
+      // Turned upright: before the picture turns the pile rolls to the side
+      // that is now down (the right edge).
+      await hold((0.0, 9.81, 0.0), 3000);
+      double mean(double Function(PileBody b) of) =>
+          world.bodies.map(of).reduce((a, b) => a + b) / world.bodies.length;
+      expect(mean((b) => b.x), greaterThan(1180 * 0.7), reason: 'rolled right');
+
+      // The picture turns (portrait); the system still says 1.
+      tester.view.physicalSize = const Size(820, 1180);
+      await hold((0.0, 9.81, 0.0), 60);
+      expect(world.size, const Size(820, 1180));
+      expect(world.gravityDirection.dy, closeTo(1, 0.01));
+      // The right edge became the bottom.
+      expect(mean((b) => b.y), greaterThan(1180 * 0.7));
+      for (final b in world.bodies) {
+        expect(b.y, greaterThan(1180 * 0.45));
+      }
+      final before = [for (final b in world.bodies) Offset(b.x, b.y)];
+      await hold((0.0, 9.81, 0.0), 1000);
+
+      // Barely moves: it was already at the bottom.
+      for (final (i, b) in world.bodies.indexed) {
+        expect((Offset(b.x, b.y) - before[i]).distance, lessThan(40));
+      }
+
+      // The system catches up: nothing changes.
+      tilt.rotation = 0;
+      await hold((0.0, 9.81, 0.0), 600);
+      expect(world.gravityDirection.dy, closeTo(1, 0.01));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a phone turned keeps its pile where it lies', (tester) async {
+      // Android answers at once.
+      final tilt = FakeTilt();
+      addTearDown(tilt.controller.close);
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(pile(tomatoes(8), tilt: tilt));
+      final state = tester.state<TomatoPileState>(find.byType(TomatoPile));
+      for (var t = 0; t < 1000; t += 20) {
+        tilt.controller.add((0.0, 9.81, 0.0));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      final world = state.world!;
+      // Turned a quarter left: the pile at the bottom is now on the right.
+      tilt.rotation = 1;
+      tester.view.physicalSize = const Size(800, 400);
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(world.size, const Size(800, 400));
+      for (final b in world.bodies) {
+        expect(b.x, greaterThan(800 * 0.6), reason: 'on the right side');
+      }
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('held upside down, the pile pours to the top', (tester) async {

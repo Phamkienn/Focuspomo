@@ -152,6 +152,7 @@ Riêng Samsung:
   "Đã chặn …". Mở lại thì lại bị thu nhỏ. Chỉ chặn khi Pomo đang mở (thu nhỏ cũng được).
 - **Nghiêm ngặt** chọn cách giữ 10 giây (không cần gõ câu xác nhận); trong lúc chặn không sửa được danh sách, công tắc chặn của task
   đang chạy, "Chặn cả lúc nghỉ" và chính "Nghiêm ngặt". Dừng nghỉ lúc đang chặn cũng phải giữ 10 giây.
+  Từ v1.0.0, dừng tập trung luôn phải giữ 10 giây trên mọi máy (cả iPad, nơi không chặn được app), có Nghiêm ngặt hay không.
 - **Luôn cho phép** trên Samsung: gọi điện, tin nhắn mặc định, bàn phím, màn hình chính, Cài đặt, Google Maps, Google/Microsoft
   Authenticator. App ngân hàng thì không tự nhận ra được; chúng không nằm trong gợi ý và chỉ bị chặn khi tự chọn.
 - Đang tạm dừng (gián đoạn) vẫn chặn: tạm dừng không phải giờ nghỉ.
@@ -277,4 +278,6 @@ Vd buổi W1 · Part 5+6, nếu chọn 1×20m + 1×15m + 2×20m: 4 cycle, 75 ph�
 11. ✅ Phase 4 (v0.7.0): nhiều thiết bị qua database **Focus Log** (đã tạo sẵn cạnh Schedule). Mỗi connection bật thêm
    **Insert content** và thêm Focus Log ở Content access. Cùng bản: kế hoạch Notion trong Lịch, xoay ngang đồng hồ to hơn,
    sửa lỗi to-do của các buổi tạo trước không được đọc.
-12. Tiếp theo: Phase 5, hoàn thiện (widget, Quick Settings, âm thanh nền, backup), theo nhu cầu.
+12. ✅ **v1.0.0** (bản hoàn chỉnh): giữ 10 giây để dừng trên mọi máy; xoay ngang trên Samsung không còn chữ, nút Tạm dừng
+   và thanh giữ chồng lên nhau; xoay iPad thì đống cà chua xoay theo, trọng lực đúng hướng ngay.
+13. Tiếp theo: Phase 5, hoàn thiện (widget, Quick Settings, âm thanh nền, backup), theo nhu cầu.

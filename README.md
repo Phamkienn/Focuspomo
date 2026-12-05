@@ -83,7 +83,7 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
     **Nhật ký sync** trong màn Notion.
   - Từ bản này app có quyền **Internet**, nhưng chỉ nói chuyện với `api.notion.com` qua HTTPS, và chỉ sau khi bạn kết nối.
     Chi tiết: [SECURITY.md](SECURITY.md) mục 7.
-- **Phase 4** ✅ (v0.7.0, bản này): **Đồng bộ giữa các máy** và Notion trong Lịch.
+- **Phase 4** ✅ (v0.7.0): **Đồng bộ giữa các máy** và Notion trong Lịch.
   - **Focus Log**: mỗi phiên tập trung (máy nào cũng vậy) thành một dòng trong database **Focus Log** cạnh Schedule. Samsung,
     iPad và Windows đọc lại các dòng của nhau, nên **cà chua, Thống kê và Lịch giống nhau trên mọi máy**. Sửa hay xoá phiên
     trên máy nào thì các máy khác cũng đổi theo ở lần sync sau. Lần sync đầu, mỗi máy gửi lên cả lịch sử cũ của nó.
@@ -95,6 +95,14 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
   - **Xoay ngang** (Samsung, iPad): đồng hồ và các nút quanh nó **to ra theo chiều thấp của màn hình** thay vì phóng to cả
     giao diện. **Cỡ giao diện → Tự động** trở lại 100% trên mọi máy (vẫn chọn tay được 115–150%).
   - Sửa lỗi: buổi được thêm vào Schedule từ trước (ví dụ cả tuần sau) không bao giờ được đọc to-do, nên chỉ hiện một block.
+- **v1.0.0** ✅ (bản này, bản hoàn chỉnh):
+  - **Giữ 10 giây để dừng** trên mọi máy (Samsung, iPad, Windows), có chặn app hay không. Trước đây máy không chặn app
+    (iPad) chỉ cần giữ 1,5 giây. **Nghiêm ngặt** giờ là: đang chặn thì không sửa được danh sách, và dừng nghỉ cũng phải giữ 10 giây.
+  - **Xoay ngang trên Samsung**: dòng task, chấm cycle, ghi chú chặn app, nút **Tạm dừng** và thanh giữ 10 giây không còn
+    chồng lên nhau. Nút Tạm dừng (hay Tiếp tục) và dòng "còn 2 lần · tối đa 5 phút" nằm cạnh nhau trên một hàng riêng, ngay
+    trên thanh giữ; chữ phía trên tự thu nhỏ một chút nếu màn hình thấp.
+  - **Xoay iPad**: đống cà chua xoay theo màn hình, quả nào nằm đâu vẫn nằm đó, không còn bị dồn vào một góc rồi đổ lại;
+    trọng lực đúng hướng ngay khi xoay (trước đây iPad báo hướng màn hình chậm khoảng nửa giây nên cà chua lăn sai hướng).
 - Lộ trình đầy đủ: [docs/PLAN.md](docs/PLAN.md) mục 7. Thiết kế: [docs/design/DESIGN_REFERENCE.md](docs/design/DESIGN_REFERENCE.md).
 
 ## Cách dùng nhanh
@@ -104,13 +112,13 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
 | Chọn, sửa hoặc thêm task | Bấm tên task dưới đồng hồ. Bút chì = sửa, **+ Task mới** = thêm |
 | Đổi số phút tập trung | **Chạm vào số giờ** → kéo thước (mỗi vạch 1 phút) → **Xong**. Lưu cho task đang chọn |
 | Chia cycle cho một khoảng thời gian | Trong màn sửa task, mục **Gợi ý chia cycle**: gõ `30` hoặc `30-40` rồi bấm một gợi ý |
-| Bắt đầu / dừng | **Bắt đầu**. Muốn dừng: **giữ ngón tay trên màn hình** khoảng 1,5 giây. Dừng trước 1 phút thì phiên không được lưu |
+| Bắt đầu / dừng | **Bắt đầu**. Muốn dừng: **giữ ngón tay trên màn hình 10 giây** (thanh nhỏ đầy là dừng, thả tay sớm thì thôi). Dừng trước 1 phút thì phiên không được lưu |
 | Bị gọi, có người hỏi | Bấm **Tạm dừng**, xong việc bấm **Tiếp tục**. Quên thì sau 5 phút đồng hồ tự chạy tiếp |
 | Hết giờ tập trung | **Nghỉ** (ngắn/dài tuỳ cycle), **+5 phút**, hoặc **Bỏ qua nghỉ** để vào cycle tiếp ngay. Bật **Tự chạy tiếp** trong Cài đặt thì khỏi bấm |
 | Hay thức khuya | **Cài đặt** → **Ngày mới bắt đầu lúc** → ví dụ `4:00` |
 | Chặn app khi tập trung | **Cài đặt** → **Chặn app** → **Danh sách chặn** → tích các app. Samsung cần bật quyền một lần (**Quyền chặn app**) |
 | Không chặn cho một task | Sửa task → tắt **Chặn app khi tập trung** |
-| Không cho mình bỏ cuộc giữa chừng | **Cài đặt** → **Chặn app** → bật **Nghiêm ngặt**: dừng phải giữ 10 giây |
+| Không cho mình bỏ cuộc giữa chừng | **Cài đặt** → **Chặn app** → bật **Nghiêm ngặt**: đang chặn thì không sửa được danh sách, dừng nghỉ cũng phải giữ 10 giây |
 | Làm lại từ cycle 1 | Ở màn chờ, bấm **Về cycle 1** |
 | Xem thống kê | Vuốt **lên** trên đồng hồ (hoặc nút biểu đồ). Vuốt **xuống** hoặc nút ⌄ để quay lại |
 | Xem, thêm, sửa phiên | Vuốt **sang trái** (hoặc nút lịch). **+** thêm phiên quên bấm giờ; bấm vào một khối để sửa hoặc xoá (khối gộp nhiều phiên thì chọn phiên trong danh sách) |
@@ -121,7 +129,7 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
 | Kết nối Notion | Tạo connection ở Developer portal trên trình duyệt, rồi **Cài đặt** → **Notion** → **Notion Schedule** → dán API token. Xem [mục này](#kết-nối-notion-schedule) |
 | Học theo lịch Notion | Nút **Hôm nay** (tờ lịch, góc trên bên trái) → **Bắt đầu cả buổi**, hoặc chạm một block để chạy riêng |
 | Đổi cách chia cycle của block | Trong **Hôm nay**, bấm ô `1×15m` bên phải block → chọn cách chia khác. Pomo nhớ cho lần sau |
-| Ra khỏi buổi đang chạy | Dừng (giữ để dừng), rồi bấm **Rời buổi này**. Chọn task khác cũng rời buổi |
+| Ra khỏi buổi đang chạy | Dừng (giữ 10 giây), rồi bấm **Rời buổi này**. Chọn task khác cũng rời buổi |
 
 Đang tập trung thì không vuốt sang màn khác được, để khỏi lỡ tay. Nút Back của Samsung luôn đưa về đồng hồ.
 
@@ -261,7 +269,7 @@ Bản cài nằm ở mục **Releases** của repo. Repo private nên phải **�
 | **Windows** | `pomo-…-windows-x64.zip` | Giải nén vào một thư mục, ví dụ `C:\Apps\Pomo` → chạy `pomo.exe`. Windows báo "Windows protected your PC" vì app chưa ký số → **More info** → **Run anyway**. |
 | **iPad** | `pomo-…-ipad-unsigned.ipa` | Cài từ Windows bằng **Sideloadly** + Apple ID miễn phí, ký lại mỗi 7 ngày. Xem [Cài trên iPad](#cài-trên-ipad-miễn-phí) ngay dưới. |
 
-Biết máy đang cài bản nào: **Cài đặt** → cuối trang, ví dụ `Phiên bản 0.7.0+30 · a1b2c3d`.
+Biết máy đang cài bản nào: **Cài đặt** → cuối trang, ví dụ `Phiên bản 1.0.0+30 · a1b2c3d`.
 
 ### Samsung: Play Protect chặn cài
 
@@ -293,9 +301,9 @@ miễn phí khi cài. Không cần máy Mac, không tốn tiền; đổi lại p
 
 **Lấy file `.ipa`**
 
-5. Trên GitHub: tab **Actions** → **Build iPad (unsigned .ipa)** → **Run workflow** (để *Use workflow from* là `main`). Ô *release-tag* gõ `v0.7.0`
+5. Trên GitHub: tab **Actions** → **Build iPad (unsigned .ipa)** → **Run workflow** (để *Use workflow from* là `main`). Ô *release-tag* gõ `v1.0.0`
    để file được đính luôn vào mục **Releases** của bản đó. Chờ khoảng 15–25 phút.
-6. Tải `pomo-0.7.0-…-ipad-unsigned.ipa` ở **Releases** (hoặc trong lần chạy workflow, mục *Artifacts*, giữ 14 ngày).
+6. Tải `pomo-1.0.0-…-ipad-unsigned.ipa` ở **Releases** (hoặc trong lần chạy workflow, mục *Artifacts*, giữ 14 ngày).
 
 **Cài**
 
@@ -325,8 +333,8 @@ miễn phí khi cài. Không cần máy Mac, không tốn tiền; đổi lại p
 | Workflow | Chạy khi | Kết quả |
 |---|---|---|
 | **CI** | Mỗi lần push | Quét secret, kiểm tra chỉ có đường mạng tới `api.notion.com`, kiểm tra code, test, build APK (mở lần chạy → mục *Artifacts*) |
-| **Release** | Bấm tay: tab **Actions** → **Release** → **Run workflow** → gõ phiên bản ghi trong `pubspec.yaml` (bản này: `v0.7.0`). Gõ sai thì workflow dừng và báo số đúng | APK + bản Windows → mục **Releases** |
-| **Build iPad** | Bấm tay, ô *release-tag* gõ tag cần đính (ví dụ `v0.7.0`) | File `.ipa` (máy macOS tốn quota gấp ~10 lần nên không chạy tự động). Cài: [Cài trên iPad](#cài-trên-ipad-miễn-phí) |
+| **Release** | Bấm tay: tab **Actions** → **Release** → **Run workflow** → gõ phiên bản ghi trong `pubspec.yaml` (bản này: `v1.0.0`). Gõ sai thì workflow dừng và báo số đúng | APK + bản Windows → mục **Releases** |
+| **Build iPad** | Bấm tay, ô *release-tag* gõ tag cần đính (ví dụ `v1.0.0`) | File `.ipa` (máy macOS tốn quota gấp ~10 lần nên không chạy tự động). Cài: [Cài trên iPad](#cài-trên-ipad-miễn-phí) |
 | **Create Android release key** | Bấm tay, **chỉ một lần** (các bước ở [SECURITY.md](SECURITY.md)) | Tạo khoá ký Android, lưu vào secret, kèm bản sao lưu mã hoá cho bạn giữ |
 
 ## Cấu trúc

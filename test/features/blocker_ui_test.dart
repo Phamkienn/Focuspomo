@@ -187,8 +187,6 @@ void main() {
       await settle(tester);
       expect(app.blocker.strictNow, isTrue);
       expect(find.text('Đang chặn 1 app · nghiêm ngặt'), findsOneWidget);
-      expect(find.text('Giữ để dừng'), findsNothing);
-
       await hold(tester, 'Giữ 10 giây để dừng', const Duration(seconds: 2));
       expect(app.timer.state.phase, TimerPhase.focus);
       await hold(tester, 'Giữ 10 giây để dừng', const Duration(seconds: 11));
@@ -260,8 +258,8 @@ void main() {
       await tester.tap(find.text('Bắt đầu'));
       await settle(tester);
       expect(find.text('Chưa bật quyền chặn app'), findsOneWidget);
-      // The usual short hold without strict mode.
-      expect(find.text('Giữ để dừng'), findsOneWidget);
+      // The same 10 s hold without strict mode.
+      expect(find.text('Giữ 10 giây để dừng'), findsOneWidget);
       await close(tester);
     });
 

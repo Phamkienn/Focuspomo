@@ -17,6 +17,11 @@ abstract interface class TiltSource {
   /// the device is turned a quarter to the left (its right edge up) and the
   /// picture turned with it. Null when unknown.
   Future<int?> screenRotation();
+
+  /// True where the system still answers [screenRotation] for the old way
+  /// round for a moment after the screen has turned (iPad, iPhone: the
+  /// usual way up is portrait there, so an even rotation is portrait).
+  bool get rotationLags;
 }
 
 /// No sensor (Windows, tests): the pile falls straight down.
@@ -28,6 +33,9 @@ class NoTilt implements TiltSource {
 
   @override
   Future<int?> screenRotation() async => 0;
+
+  @override
+  bool get rotationLags => false;
 }
 
 /// The phone or tablet accelerometer (Android and iOS; no permission needed).
@@ -48,6 +56,9 @@ class SensorTilt implements TiltSource {
           .map((e) => (e.x, e.y, e.z))
           // A device without an accelerometer: just no tilt.
           .handleError((Object _) {});
+
+  @override
+  bool get rotationLags => !kIsWeb && Platform.isIOS;
 
   @override
   Future<int?> screenRotation() async {
@@ -99,6 +110,17 @@ class TiltGravity {
     final m = g.distance;
     _flat = m < (_flat ? _tiltedAbove : _flatBelow);
     return _flat ? const Offset(0, 1) : g / m;
+  }
+
+  /// The rotation the screen most likely has just turned to, from how the
+  /// device is held: of the two that make it [landscape] (or portrait), the
+  /// one that has the world's down most towards the bottom of the screen.
+  /// For devices whose usual way up is portrait (see
+  /// [TiltSource.rotationLags]).
+  int rotationAfterTurn({required bool landscape}) {
+    final ax = _x / _g, ay = _y / _g;
+    final (a, b) = landscape ? (1, 3) : (0, 2);
+    return onScreen(ax, ay, a).dy >= onScreen(ax, ay, b).dy ? a : b;
   }
 
   /// Gravity along the screen (y down) from readings in the device's axes.

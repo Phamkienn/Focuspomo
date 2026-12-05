@@ -332,6 +332,14 @@ class _TimerScreenState extends State<TimerScreen>
         final digitsY = lerpDouble(idleY, runY, run)!;
         final halfDigits = digitsHeight * digitsScale / 2;
         final belowTop = digitsY + halfDigits + 8 * s;
+        // On its side the screen has little height to spare. From the
+        // bottom up: the hold band, the pause or stop-break row, and the
+        // details get what is left under the digits, shrunk if they must.
+        final landscape = m.landscape;
+        final rowHeight = _PauseControl.rowHeight(s);
+        final rowTop =
+            size.height - HoldToStop.bandHeight(context, s) - 4 * s - rowHeight;
+        final detailsRoom = math.max(0.0, rowTop - 6 * s - belowTop);
         final idle = _phase == TimerPhase.idle && !_adjusting;
         final focusing = _phase == TimerPhase.focus;
         final paused = focusing && state.isPaused;
@@ -526,11 +534,21 @@ class _TimerScreenState extends State<TimerScreen>
                 left: 0,
                 right: 0,
                 top: belowTop,
+                height: landscape ? detailsRoom : null,
                 child: Opacity(
                   opacity: runningShown,
-                  child: _running == TimerPhase.rest
-                      ? _RestDetails(timer: timer, blocker: blocker, scale: s)
-                      : _FocusDetails(timer: timer, blocker: blocker, scale: s),
+                  child: _shrinkIf(
+                    landscape,
+                    width: size.width,
+                    alignment: Alignment.topCenter,
+                    child: _running == TimerPhase.rest
+                        ? _RestDetails(timer: timer, blocker: blocker, scale: s)
+                        : _FocusDetails(
+                            timer: timer,
+                            blocker: blocker,
+                            scale: s,
+                          ),
+                  ),
                 ),
               ),
             if (idleShown > 0)
@@ -578,16 +596,19 @@ class _TimerScreenState extends State<TimerScreen>
                 ),
               )
             else if (runningShown > 0 && _running == TimerPhase.rest)
-              _centeredAt(
+              _lower(
                 key: const ValueKey('stop-rest'),
+                landscape: landscape,
                 y: m.lowerY(belowTop, portrait: 0.74),
+                rowTop: rowTop,
+                rowHeight: rowHeight,
                 child: _Fade(
                   opacity: runningShown,
                   enabled: _phase == TimerPhase.rest,
                   child: _Pill(
                     label: 'Dừng nghỉ',
                     onPressed: timer.stopRest,
-                    scale: s,
+                    scale: landscape ? s * 0.85 : s,
                   ),
                 ),
               ),
@@ -596,11 +617,10 @@ class _TimerScreenState extends State<TimerScreen>
                 key: const ValueKey('hold'),
                 child: Opacity(
                   opacity: runShown,
+                  // The same long hold on every device, blocking or not.
                   child: HoldToStop(
-                    label: strict ? 'Giữ 10 giây để dừng' : 'Giữ để dừng',
-                    holdFor: strict
-                        ? BlockerController.strictHold
-                        : const Duration(milliseconds: 1500),
+                    label: 'Giữ 10 giây để dừng',
+                    holdFor: BlockerController.strictHold,
                     scale: s,
                     haptics: settings.haptics,
                     onStop: _stopFocus,
@@ -610,9 +630,12 @@ class _TimerScreenState extends State<TimerScreen>
               ),
             // Above the hold layer, so a tap here pauses instead of holding.
             if (focusing && pausing)
-              _centeredAt(
+              _lower(
                 key: const ValueKey('pause'),
+                landscape: landscape,
                 y: m.lowerY(belowTop),
+                rowTop: rowTop,
+                rowHeight: rowHeight,
                 child: Opacity(
                   opacity: runShown,
                   child: _PauseControl(
@@ -622,6 +645,7 @@ class _TimerScreenState extends State<TimerScreen>
                     pauseMinutes: rules.pauseMinutes,
                     pauseLeft: timer.pauseLeft,
                     scale: s,
+                    row: landscape,
                     onPause: () => _pause(settings),
                     onResume: () => _resume(settings),
                   ),
@@ -671,6 +695,45 @@ class _TimerScreenState extends State<TimerScreen>
         translation: const Offset(0, -0.5),
         child: Center(child: child),
       ),
+    );
+  }
+
+  /// The pause or stop-break control: centered on [y], or on its side in
+  /// the row from [rowTop], shrunk to fit it.
+  static Widget _lower({
+    required Key key,
+    required bool landscape,
+    required double y,
+    required double rowTop,
+    required double rowHeight,
+    required Widget child,
+  }) {
+    if (!landscape) return _centeredAt(key: key, y: y, child: child);
+    return Positioned(
+      key: key,
+      left: 0,
+      right: 0,
+      top: rowTop,
+      height: rowHeight,
+      child: Center(
+        child: FittedBox(fit: BoxFit.scaleDown, child: child),
+      ),
+    );
+  }
+
+  /// [child] laid out [width] wide and shrunk to the height it is given,
+  /// when [shrink]; else as it is.
+  static Widget _shrinkIf(
+    bool shrink, {
+    required double width,
+    required Alignment alignment,
+    required Widget child,
+  }) {
+    if (!shrink) return child;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: alignment,
+      child: SizedBox(width: width, child: child),
     );
   }
 
@@ -1105,6 +1168,9 @@ class _BlockNote extends StatelessWidget {
 
 /// During focus: "Pause" with the pauses left, or while paused, "Resume"
 /// and when the countdown goes on by itself.
+///
+/// The caption goes under the button, or beside it in a [row] (a phone on
+/// its side has no height to spare).
 class _PauseControl extends StatelessWidget {
   const _PauseControl({
     required this.paused,
@@ -1115,7 +1181,11 @@ class _PauseControl extends StatelessWidget {
     required this.scale,
     required this.onPause,
     required this.onResume,
+    this.row = false,
   });
+
+  /// The height of a [row]: one button, and never less than a finger.
+  static double rowHeight(double scale) => math.max(56 * scale * 0.85, 48);
 
   final bool paused;
   final bool canPause;
@@ -1125,24 +1195,21 @@ class _PauseControl extends StatelessWidget {
   final double scale;
   final VoidCallback onPause;
   final VoidCallback onResume;
+  final bool row;
 
   @override
   Widget build(BuildContext context) {
     final s = scale;
     final caption = _textStyle(context, 14 * s, FontWeight.w700);
     if (paused) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _Pill(
-            label: 'Tiếp tục',
-            onPressed: onResume,
-            scale: s,
-            primary: true,
-          ),
-          SizedBox(height: 10 * s),
-          Text('Tự chạy tiếp sau ${formatClock(pauseLeft)}', style: caption),
-        ],
+      return _pair(
+        _Pill(
+          label: 'Tiếp tục',
+          onPressed: onResume,
+          scale: row ? s * 0.85 : s,
+          primary: true,
+        ),
+        Text('Tự chạy tiếp sau ${formatClock(pauseLeft)}', style: caption),
       );
     }
     if (!canPause) {
@@ -1151,25 +1218,37 @@ class _PauseControl extends StatelessWidget {
         style: caption.copyWith(color: caption.color?.withValues(alpha: 0.6)),
       );
     }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _Pill(
-          label: 'Tạm dừng',
-          onPressed: onPause,
-          scale: s * 0.85,
-          minWidth: 0,
-        ),
-        SizedBox(height: 10 * s),
-        Text(
-          'còn $pausesLeft lần · tối đa $pauseMinutes phút',
-          style: caption.copyWith(
-            color: caption.color?.withValues(alpha: 0.75),
-          ),
-        ),
-      ],
+    return _pair(
+      _Pill(
+        label: 'Tạm dừng',
+        onPressed: onPause,
+        scale: s * 0.85,
+        minWidth: 0,
+      ),
+      Text(
+        'còn $pausesLeft lần · tối đa $pauseMinutes phút',
+        style: caption.copyWith(color: caption.color?.withValues(alpha: 0.75)),
+      ),
     );
   }
+
+  Widget _pair(Widget button, Widget caption) => row
+      ? Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            button,
+            SizedBox(width: 16 * scale),
+            caption,
+          ],
+        )
+      : Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            button,
+            SizedBox(height: 10 * scale),
+            caption,
+          ],
+        );
 }
 
 class _RestDetails extends StatelessWidget {

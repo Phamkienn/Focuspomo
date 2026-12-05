@@ -131,6 +131,16 @@ class TomatoPileState extends State<TomatoPile>
   PileWorld? _world;
   Size _size = Size.zero;
 
+  /// The screen rotation the world's places are in (see [PileWorld.turn]).
+  int? _worldRotation;
+
+  /// After the window changed, the screen may have turned: the world waits
+  /// until both the rotation and its new size are known, then turns with
+  /// the screen.
+  bool _awaitingRotation = false, _resizePending = false;
+  Size? _pendingSize;
+  Timer? _rotationTimeout;
+
   /// What the world holds, by id.
   final _shown = <String, PileTomato>{};
 
@@ -190,6 +200,7 @@ class TomatoPileState extends State<TomatoPile>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _rotationTimeout?.cancel();
     _stopTilt();
     _ticker.dispose();
     _repaint.dispose();
@@ -220,12 +231,90 @@ class TomatoPileState extends State<TomatoPile>
   /// then, and whenever the window changes.
   Future<void> _readRotation() async {
     final rotation = await widget.tilt.screenRotation();
-    if (mounted) _gravity.rotation = rotation;
+    if (!mounted) return;
+    // Just after a turn an iPad may still answer for the old way round.
+    if (rotation != null && _answersOldWay(rotation)) return;
+    _gravity.rotation = rotation;
+    _awaitingRotation = false;
+    _rotationTimeout?.cancel();
+    _maybeTurn();
+  }
+
+  /// Whether [rotation] does not fit the window's shape, where answers lag.
+  /// Only when the app fills the screen: in Split View the window's shape
+  /// says nothing about the screen's.
+  bool _answersOldWay(int rotation) {
+    if (!widget.tilt.rotationLags) return false;
+    final view = View.maybeOf(context);
+    if (view == null || !fillsScreen(view.physicalSize, view.display.size)) {
+      return false;
+    }
+    final s = view.physicalSize;
+    return rotation.isOdd != (s.width > s.height);
+  }
+
+  /// A window of [window] fills a screen of [screen] (either way round).
+  /// An unknown screen counts as filled.
+  @visibleForTesting
+  static bool fillsScreen(Size window, Size screen) {
+    if (screen.isEmpty) return true;
+    bool near(double a, double b) => (a - b).abs() <= b * 0.1;
+    return (near(window.width, screen.width) &&
+            near(window.height, screen.height)) ||
+        (near(window.width, screen.height) &&
+            near(window.height, screen.width));
   }
 
   @override
   void didChangeMetrics() {
-    if (_tiltReadings != null) unawaited(_readRotation());
+    // Hold the world's size until this frame is laid out.
+    _resizePending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _resizePending = false;
+      if (mounted) _maybeTurn();
+    });
+    final view = View.maybeOf(context);
+    final current = _gravity.rotation;
+    if (_tiltReadings != null &&
+        _readings > 0 &&
+        view != null &&
+        current != null &&
+        _answersOldWay(current)) {
+      // An iPad turned and still answers for the old way round: go by how
+      // it is held until it answers right (the next answers check it).
+      final s = view.physicalSize;
+      _gravity.rotation = _gravity.rotationAfterTurn(
+        landscape: s.width > s.height,
+      );
+    } else {
+      _awaitingRotation = true;
+      _rotationTimeout?.cancel();
+      _rotationTimeout = Timer(const Duration(milliseconds: 600), () {
+        _awaitingRotation = false;
+        if (mounted) _maybeTurn();
+      });
+    }
+    unawaited(_readRotation());
+  }
+
+  void _maybeTurn() {
+    if (_awaitingRotation || _resizePending) return;
+    _turnWorld();
+  }
+
+  /// Brings the world to the latest rotation and size: tomatoes keep their
+  /// place in the world as the screen turns.
+  void _turnWorld() {
+    final world = _world;
+    if (world == null) return;
+    final size = _pendingSize ?? world.size;
+    _pendingSize = null;
+    final to = _gravity.rotation, from = _worldRotation;
+    if (to != null) _worldRotation = to;
+    final turns = to == null || from == null ? 0 : (to - from) % 4;
+    if (turns == 0 && size == world.size) return;
+    world.turn(turns, size);
+    _wake();
   }
 
   void _onTilt((double, double, double) reading) {
@@ -294,9 +383,13 @@ class TomatoPileState extends State<TomatoPile>
     if (world == null) {
       // First layout: the pile is already there, at rest.
       _world = world = _settledWorld(size, fit);
+      _worldRotation = _gravity.rotation;
       return;
     }
-    world.size = size;
+    if (size != world.size || _pendingSize != null) {
+      _pendingSize = size;
+      if (!_awaitingRotation) _turnWorld();
+    }
 
     // Gone (deleted, a new week, or no more room): they pop.
     for (final id in _shown.keys.toList()) {
@@ -364,7 +457,8 @@ class TomatoPileState extends State<TomatoPile>
   }
 
   void _dropWaiting(PileWorld world) {
-    if (_waiting.isEmpty || _now < _nextDrop) return;
+    // Not while the world waits to turn to a new size.
+    if (_waiting.isEmpty || _now < _nextDrop || _pendingSize != null) return;
     final t = _wanted[_waiting.removeAt(0)];
     _nextDrop = _now + _dropGapSeconds;
     if (t == null) return;

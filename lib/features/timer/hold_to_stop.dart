@@ -26,6 +26,14 @@ class HoldToStop extends StatefulWidget {
   /// A tick when the hold starts and a bump when it stops.
   final bool haptics;
 
+  /// How tall the bar and the label under [child] are, so the screen can
+  /// keep its own controls clear of them.
+  static double bandHeight(BuildContext context, double scale) =>
+      (6 + 10 + 22) * scale +
+      MediaQuery.textScalerOf(context).scale(15 * scale) * _labelHeight;
+
+  static const _labelHeight = 1.35;
+
   @override
   State<HoldToStop> createState() => _HoldToStopState();
 }
@@ -115,8 +123,10 @@ class _HoldToStopState extends State<HoldToStop>
                     SizedBox(height: 10 * s),
                     Text(
                       widget.label,
+                      maxLines: 1,
                       style: TextStyle(
                         fontSize: 15 * s,
+                        height: HoldToStop._labelHeight,
                         fontWeight: FontWeight.w700,
                         color: holding
                             ? c.textPrimary.withValues(alpha: 0.85)

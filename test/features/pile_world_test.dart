@@ -190,6 +190,38 @@ void main() {
     expect(a.y, closeTo(20, 1.5));
   });
 
+  test('a turned screen keeps every tomato where it lies', () {
+    final world = PileWorld(size: const Size(700, 360));
+    for (var i = 0; i < 12; i++) {
+      world.add(
+        PileBody(id: '$i', radius: 22, x: 30 + i * 50.0, y: 360 - 30.0),
+      );
+    }
+    world.settle();
+    // The picture turns a quarter right (3 quarter turns left); the world's
+    // down turns with it, so on the new screen it points left.
+    world.turn(3, const Size(360, 700));
+    world.gravityDirection = const Offset(-1, 0);
+    for (final b in world.bodies) {
+      expect(b.x, lessThan(60), reason: 'the floor is now the left side');
+    }
+    final before = [for (final b in world.bodies) (b.x, b.y)];
+    world.step(0.5);
+    for (final (i, b) in world.bodies.indexed) {
+      expect((b.x - before[i].$1).abs(), lessThan(3));
+      expect((b.y - before[i].$2).abs(), lessThan(3));
+    }
+    expect(deepestOverlap(world), lessThan(1.5));
+
+    // Turning back and forth gives the same places.
+    world.turn(1, const Size(700, 360));
+    world.turn(3, const Size(360, 700));
+    for (final (i, b) in world.bodies.indexed) {
+      expect(b.x, closeTo(before[i].$1, 1e-6));
+      expect(b.y, closeTo(before[i].$2, 1e-6));
+    }
+  });
+
   test('the same start gives the same pile', () {
     final a = pileOf(25, seed: 7)..settle();
     final b = pileOf(25, seed: 7)..settle();
