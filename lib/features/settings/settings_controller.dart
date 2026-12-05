@@ -17,6 +17,9 @@ class AppSettings {
     this.pauseMinutes = 5,
     this.autoContinue = false,
     this.dayStartHour = 0,
+    this.strictBlock = false,
+    this.blockInBreaks = false,
+    this.focusReminder = true,
   });
 
   /// Choices offered on the Settings screen.
@@ -51,6 +54,16 @@ class AppSettings {
   /// before when this is later, in statistics, the calendar and the pile.
   final int dayStartHour;
 
+  /// App Blocker, strict: while blocking, stopping takes a 10 s hold and
+  /// the block list cannot be changed.
+  final bool strictBlock;
+
+  /// App Blocker: keep blocking during breaks too.
+  final bool blockInBreaks;
+
+  /// iPad (no blocker): a reminder to turn on the iPad's own Focus.
+  final bool focusReminder;
+
   TimerRules get timerRules => TimerRules(
     maxPauses: maxPauses,
     pauseMinutes: pauseMinutes,
@@ -67,6 +80,9 @@ class AppSettings {
     int? pauseMinutes,
     bool? autoContinue,
     int? dayStartHour,
+    bool? strictBlock,
+    bool? blockInBreaks,
+    bool? focusReminder,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -78,6 +94,9 @@ class AppSettings {
       pauseMinutes: pauseMinutes ?? this.pauseMinutes,
       autoContinue: autoContinue ?? this.autoContinue,
       dayStartHour: dayStartHour ?? this.dayStartHour,
+      strictBlock: strictBlock ?? this.strictBlock,
+      blockInBreaks: blockInBreaks ?? this.blockInBreaks,
+      focusReminder: focusReminder ?? this.focusReminder,
     );
   }
 
@@ -92,6 +111,9 @@ class AppSettings {
     'pauseMinutes': pauseMinutes,
     'autoContinue': autoContinue,
     'dayStartHour': dayStartHour,
+    'strictBlock': strictBlock,
+    'blockInBreaks': blockInBreaks,
+    'focusReminder': focusReminder,
   };
 
   /// Defaults for anything missing or not understood.
@@ -117,6 +139,9 @@ class AppSettings {
       pauseMinutes: choice('pauseMinutes', pauseMinuteChoices, 5),
       autoContinue: flag('autoContinue', otherwise: false),
       dayStartHour: choice('dayStartHour', dayStartChoices, 0),
+      strictBlock: flag('strictBlock', otherwise: false),
+      blockInBreaks: flag('blockInBreaks', otherwise: false),
+      focusReminder: flag('focusReminder'),
     );
   }
 
@@ -131,7 +156,10 @@ class AppSettings {
       other.maxPauses == maxPauses &&
       other.pauseMinutes == pauseMinutes &&
       other.autoContinue == autoContinue &&
-      other.dayStartHour == dayStartHour;
+      other.dayStartHour == dayStartHour &&
+      other.strictBlock == strictBlock &&
+      other.blockInBreaks == blockInBreaks &&
+      other.focusReminder == focusReminder;
 
   @override
   int get hashCode => Object.hash(
@@ -144,6 +172,9 @@ class AppSettings {
     pauseMinutes,
     autoContinue,
     dayStartHour,
+    strictBlock,
+    blockInBreaks,
+    focusReminder,
   );
 }
 

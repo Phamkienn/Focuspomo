@@ -2,10 +2,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app_services.dart';
 import '../../build_info.dart';
+import '../../services/app_blocker.dart';
 import '../../theme/pomo_theme.dart';
 import '../../widgets/grouped.dart';
 import '../../widgets/pill_segments.dart';
 import '../../widgets/round_icon_button.dart';
+import '../blocker/block_list_screen.dart';
+import '../blocker/blocker_setup_sheet.dart';
 import '../tasks/task_picker_sheet.dart';
 import '../timer/tomato_mascot.dart';
 import 'settings_controller.dart';
@@ -48,9 +51,16 @@ class SettingsScreen extends StatelessWidget {
       color: context.pomo.grouped,
       child: SafeArea(
         child: ListenableBuilder(
-          listenable: Listenable.merge([services.settings, services.timer]),
+          listenable: Listenable.merge([
+            services.settings,
+            services.timer,
+            services.blocker,
+          ]),
           builder: (context, _) {
             final s = services.settings.value;
+            final blocker = services.blocker;
+            // Strict blocking: nothing here may loosen it until the end.
+            final locked = blocker.strictNow;
             return Align(
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
@@ -118,6 +128,77 @@ class SettingsScreen extends StatelessWidget {
                               ),
                             ],
                           ),
+                          const GroupTitle('Chặn app'),
+                          if (blocker.supported)
+                            GroupCard(
+                              children: [
+                                if (blocker.platform == BlockerPlatform.android)
+                                  GroupRow(
+                                    icon: blocker.status.ready
+                                        ? Icons.verified_user_rounded
+                                        : Icons.shield_outlined,
+                                    title: 'Quyền chặn app',
+                                    subtitle: blockerStatusText(blocker.status),
+                                    trailing: const _Chevron(),
+                                    onTap: () => showBlockerSetup(context),
+                                  ),
+                                GroupRow(
+                                  icon: Icons.block_rounded,
+                                  title: 'Danh sách chặn',
+                                  subtitle: locked
+                                      ? 'Đang chặn nghiêm ngặt · đổi sau '
+                                            'khi hết phiên'
+                                      : blockListSummary(blocker),
+                                  trailing: const _Chevron(),
+                                  onTap: () => openBlockList(context),
+                                ),
+                                _SwitchRow(
+                                  icon: Icons.free_breakfast_outlined,
+                                  title: 'Chặn cả lúc nghỉ',
+                                  subtitle: 'Không chỉ lúc tập trung',
+                                  value: s.blockInBreaks,
+                                  onChanged: locked
+                                      ? null
+                                      : (on) => update(
+                                          (s) => s.copyWith(blockInBreaks: on),
+                                        ),
+                                ),
+                                _SwitchRow(
+                                  icon: Icons.lock_clock_rounded,
+                                  title: 'Nghiêm ngặt',
+                                  subtitle:
+                                      'Khi đang chặn: giữ 10 giây mới dừng '
+                                      'được, không sửa danh sách',
+                                  value: s.strictBlock,
+                                  onChanged: locked
+                                      ? null
+                                      : (on) => update(
+                                          (s) => s.copyWith(strictBlock: on),
+                                        ),
+                                ),
+                              ],
+                            )
+                          else
+                            GroupCard(
+                              children: [
+                                const GroupRow(
+                                  icon: Icons.tablet_mac_rounded,
+                                  title: 'iPad không cho app chặn app khác',
+                                  subtitle:
+                                      'Dùng Tập trung (Focus) của iPad: '
+                                      'Cài đặt > Tập trung',
+                                ),
+                                _SwitchRow(
+                                  icon: Icons.notifications_active_outlined,
+                                  title: 'Nhắc bật Tập trung',
+                                  subtitle: 'Khi bắt đầu tập trung',
+                                  value: s.focusReminder,
+                                  onChanged: (on) => update(
+                                    (s) => s.copyWith(focusReminder: on),
+                                  ),
+                                ),
+                              ],
+                            ),
                           const GroupTitle('Khi hết giờ'),
                           GroupCard(
                             children: [

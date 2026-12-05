@@ -67,7 +67,7 @@ void main() {
   ) async {
     await launch(tester);
     await openSettings(tester);
-    expect(find.text('Khi hết giờ'), findsOneWidget);
+    expect(find.text('Giao diện'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Đang chọn: Học tập'),
       200,
@@ -92,7 +92,7 @@ void main() {
     await launch(tester);
     await tester.fling(find.text('25:00'), const Offset(300, 0), 1500);
     await settle(tester);
-    expect(find.text('Khi hết giờ'), findsOneWidget);
+    expect(find.text('Giao diện'), findsOneWidget);
     await close(tester);
   });
 

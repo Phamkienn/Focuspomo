@@ -13,6 +13,7 @@ class PomoTask {
     this.longBreakMinutes = 15,
     this.longBreakAfter = 4,
     this.examMode = false,
+    this.blockApps = true,
     this.sortOrder = 0,
   });
 
@@ -43,6 +44,10 @@ class PomoTask {
   /// Mock tests: one cycle, never split, no breaks.
   final bool examMode;
 
+  /// Distracting apps are blocked while this task's focus runs (Samsung and
+  /// Windows, with a block list set up). Off for e.g. "Thư giãn".
+  final bool blockApps;
+
   final int sortOrder;
 
   /// Cycles that really run ([examMode] forces one).
@@ -59,6 +64,7 @@ class PomoTask {
     int? longBreakMinutes,
     int? longBreakAfter,
     bool? examMode,
+    bool? blockApps,
     int? sortOrder,
   }) {
     return PomoTask(
@@ -71,6 +77,7 @@ class PomoTask {
       longBreakMinutes: longBreakMinutes ?? this.longBreakMinutes,
       longBreakAfter: longBreakAfter ?? this.longBreakAfter,
       examMode: examMode ?? this.examMode,
+      blockApps: blockApps ?? this.blockApps,
       sortOrder: sortOrder ?? this.sortOrder,
     );
   }
@@ -102,6 +109,7 @@ class PomoTask {
       other.longBreakMinutes == longBreakMinutes &&
       other.longBreakAfter == longBreakAfter &&
       other.examMode == examMode &&
+      other.blockApps == blockApps &&
       other.sortOrder == sortOrder;
 
   @override
@@ -115,6 +123,7 @@ class PomoTask {
     longBreakMinutes,
     longBreakAfter,
     examMode,
+    blockApps,
     sortOrder,
   );
 

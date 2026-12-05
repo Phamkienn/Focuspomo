@@ -25,7 +25,7 @@ class PomoDatabase {
   final String path;
 
   static const fileName = 'pomo.db';
-  static const schemaVersion = 2;
+  static const schemaVersion = 3;
 
   static final _keyPattern = RegExp(r'^[0-9a-f]{64}$');
 
@@ -127,6 +127,9 @@ class PomoDatabase {
       if (from < 2) {
         db.execute(_schemaV2);
       }
+      if (from < 3) {
+        db.execute(_schemaV3);
+      }
       db
         ..userVersion = schemaVersion
         ..execute('COMMIT');
@@ -135,6 +138,11 @@ class PomoDatabase {
       rethrow;
     }
   }
+
+  /// App Blocker (Phase 2): whether a task blocks distracting apps.
+  static const _schemaV3 = '''
+ALTER TABLE tasks ADD COLUMN block_apps INTEGER NOT NULL DEFAULT 1;
+''';
 
   /// Pauses for interruptions (Phase 1c).
   static const _schemaV2 = '''

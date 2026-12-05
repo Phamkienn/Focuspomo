@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app_services.dart';
 import '../../domain/task.dart';
 import '../../domain/timer_engine.dart';
+import '../blocker/blocker_controller.dart';
 import '../../theme/pomo_theme.dart';
 import '../../widgets/round_icon_button.dart';
 import '../pile/tilt.dart';
@@ -89,6 +90,7 @@ class _TimerScreenState extends State<TimerScreen>
   int _draft = 25;
 
   TimerController? _timer;
+  BlockerController? _blocker;
   TimerPhase _phase = TimerPhase.idle;
 
   /// Focus or break: what the running layout shows, also while it leaves.
@@ -101,7 +103,12 @@ class _TimerScreenState extends State<TimerScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final timer = AppScope.of(context).timer;
+    final services = AppScope.of(context);
+    if (!identical(services.blocker, _blocker)) {
+      _blocker?.lastBlocked.removeListener(_onBlocked);
+      _blocker = services.blocker..lastBlocked.addListener(_onBlocked);
+    }
+    final timer = services.timer;
     if (identical(timer, _timer)) return;
     _timer?.removeListener(_onTimer);
     _timer = timer..addListener(_onTimer);
@@ -114,6 +121,7 @@ class _TimerScreenState extends State<TimerScreen>
   @override
   void dispose() {
     _timer?.removeListener(_onTimer);
+    _blocker?.lastBlocked.removeListener(_onBlocked);
     _run.dispose();
     _done.dispose();
     _ruler.dispose();
@@ -173,7 +181,38 @@ class _TimerScreenState extends State<TimerScreen>
 
   void _start(AppSettings settings) {
     if (settings.haptics) HapticFeedback.mediumImpact();
-    _timer!.start();
+    final timer = _timer!;
+    timer.start();
+    // iPad cannot block apps: its own Focus mode can.
+    if (!_blocker!.supported &&
+        settings.focusReminder &&
+        timer.task.blockApps &&
+        timer.state.phase == TimerPhase.focus) {
+      _snack(
+        'Nhớ bật Tập trung (Focus) của iPad để chặn thông báo và app',
+        action: SnackBarAction(
+          label: 'Không nhắc nữa',
+          onPressed: () =>
+              AppScope.of(context).settings
+                  .update((s) => s.copyWith(focusReminder: false)),
+        ),
+      );
+    }
+  }
+
+  /// Windows: a blocked program was just closed to the taskbar.
+  void _onBlocked() {
+    final blocker = _blocker!;
+    final name = blocker.lastBlocked.value;
+    if (name == null || !mounted) return;
+    blocker.lastBlocked.value = null;
+    _snack('Đã chặn $name · quay lại tập trung nhé');
+  }
+
+  void _snack(String text, {SnackBarAction? action}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text), action: action));
   }
 
   void _pause(AppSettings settings) {
@@ -188,20 +227,14 @@ class _TimerScreenState extends State<TimerScreen>
 
   void _stopFocus() {
     final saved = _timer!.stopFocus();
-    if (!saved) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(content: Text('Chưa đủ 1 phút nên không lưu')),
-        );
-    }
+    if (!saved) _snack('Chưa đủ 1 phút nên không lưu');
   }
 
   @override
   Widget build(BuildContext context) {
     final services = AppScope.of(context);
     return ListenableBuilder(
-      listenable: services.settings,
+      listenable: Listenable.merge([services.settings, services.blocker]),
       builder: (context, _) {
         final settings = services.settings.value;
         return PopScope(
@@ -312,6 +345,9 @@ class _TimerScreenState extends State<TimerScreen>
             !timer.task.examMode &&
             rules.maxPauses > 0 &&
             rules.pauseMinutes > 0;
+        // Strict blocking: stopping takes a long hold.
+        final blocker = _blocker!;
+        final strict = blocker.strictNow;
 
         if (_phase == TimerPhase.focusDone) {
           _doneCard = _DoneCard(timer: timer, size: size, scale: s);
@@ -496,8 +532,8 @@ class _TimerScreenState extends State<TimerScreen>
                 child: Opacity(
                   opacity: runningShown,
                   child: _running == TimerPhase.rest
-                      ? _RestDetails(timer: timer, scale: s)
-                      : _FocusDetails(timer: timer, scale: s),
+                      ? _RestDetails(timer: timer, blocker: blocker, scale: s)
+                      : _FocusDetails(timer: timer, blocker: blocker, scale: s),
                 ),
               ),
             if (idleShown > 0)
@@ -529,7 +565,22 @@ class _TimerScreenState extends State<TimerScreen>
                   ),
                 ),
               ),
-            if (runningShown > 0 && _running == TimerPhase.rest)
+            if (_phase == TimerPhase.rest && strict)
+              Positioned.fill(
+                key: const ValueKey('hold-rest'),
+                child: Opacity(
+                  opacity: runningShown,
+                  child: HoldToStop(
+                    label: 'Giữ 10 giây để dừng nghỉ',
+                    holdFor: BlockerController.strictHold,
+                    scale: s,
+                    haptics: settings.haptics,
+                    onStop: timer.stopRest,
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              )
+            else if (runningShown > 0 && _running == TimerPhase.rest)
               _centeredAt(
                 key: const ValueKey('stop-rest'),
                 y: math.max(size.height * 0.74, belowTop + 110 * s),
@@ -549,7 +600,10 @@ class _TimerScreenState extends State<TimerScreen>
                 child: Opacity(
                   opacity: runShown,
                   child: HoldToStop(
-                    label: 'Giữ để dừng',
+                    label: strict ? 'Giữ 10 giây để dừng' : 'Giữ để dừng',
+                    holdFor: strict
+                        ? BlockerController.strictHold
+                        : const Duration(milliseconds: 1500),
                     scale: s,
                     haptics: settings.haptics,
                     onStop: _stopFocus,
@@ -802,9 +856,14 @@ class _IdleDetails extends StatelessWidget {
 }
 
 class _FocusDetails extends StatelessWidget {
-  const _FocusDetails({required this.timer, required this.scale});
+  const _FocusDetails({
+    required this.timer,
+    required this.blocker,
+    required this.scale,
+  });
 
   final TimerController timer;
+  final BlockerController blocker;
   final double scale;
 
   @override
@@ -838,9 +897,75 @@ class _FocusDetails extends StatelessWidget {
             size: 10 * s,
           ),
         ],
+        _BlockNote(blocker: blocker, task: timer.task, scale: s),
       ],
     );
   }
+}
+
+/// "Đang chặn 5 app" under the focus (or break) details, or a hint when
+/// the blocker still needs its permission.
+class _BlockNote extends StatelessWidget {
+  const _BlockNote({
+    required this.blocker,
+    required this.task,
+    required this.scale,
+  });
+
+  final BlockerController blocker;
+  final PomoTask task;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final note = blockNote(blocker, task);
+    if (note == null) return const SizedBox.shrink();
+    final s = scale;
+    final c = context.pomo;
+    final (text, ok) = note;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(24 * s, 14 * s, 24 * s, 0),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            ok ? Icons.block_rounded : Icons.error_outline_rounded,
+            size: 16 * s,
+            color: c.textSecondary,
+          ),
+          SizedBox(width: 6 * s),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _textStyle(context, 14 * s, FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What [_BlockNote] says: the text, and whether blocking works.
+(String, bool)? blockNote(BlockerController blocker, PomoTask task) {
+  final session = blocker.session;
+  if (!blocker.supported || !task.blockApps || blocker.list.isEmpty) {
+    return null;
+  }
+  if (!blocker.status.ready) return ('Chưa bật quyền chặn app', false);
+  if (session == null) return null;
+  final apps = session.ids.length;
+  final words = session.keywords.length;
+  final what = [
+    if (apps > 0) '$apps app',
+    if (words > 0) '$words từ khoá',
+  ].join(' · ');
+  return (
+    blocker.strictNow ? 'Đang chặn $what · nghiêm ngặt' : 'Đang chặn $what',
+    true,
+  );
 }
 
 /// During focus: "Pause" with the pauses left, or while paused, "Resume"
@@ -913,9 +1038,14 @@ class _PauseControl extends StatelessWidget {
 }
 
 class _RestDetails extends StatelessWidget {
-  const _RestDetails({required this.timer, required this.scale});
+  const _RestDetails({
+    required this.timer,
+    required this.blocker,
+    required this.scale,
+  });
 
   final TimerController timer;
+  final BlockerController blocker;
   final double scale;
 
   @override
@@ -948,6 +1078,9 @@ class _RestDetails extends StatelessWidget {
             size: 10 * s,
           ),
         ],
+        // Only when breaks are blocked too.
+        if (blocker.session != null)
+          _BlockNote(blocker: blocker, task: timer.task, scale: s),
       ],
     );
   }

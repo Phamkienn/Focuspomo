@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +6,8 @@ import 'package:pomo/app_services.dart';
 import 'package:pomo/core/clock.dart';
 import 'package:pomo/data/key_store.dart';
 import 'package:pomo/data/pomo_database.dart';
+import 'package:pomo/domain/block_list.dart';
+import 'package:pomo/services/app_blocker.dart';
 import 'package:pomo/services/timer_alerts.dart';
 
 /// Records what the app asked the notification layer to do.
@@ -54,15 +57,59 @@ class FakeAlerts implements TimerAlerts {
   }
 }
 
+/// A blocker that records what the app asked it to block.
+class FakeAppBlocker implements AppBlocker {
+  FakeAppBlocker({this.platform = BlockerPlatform.android});
+
+  @override
+  final BlockerPlatform platform;
+
+  var current = const BlockerStatus(allowed: true, running: true);
+  var installed = <PickableApp>[];
+  final applied = <BlockSession?>[];
+  final opened = <String>[];
+  final _blocked = StreamController<String>.broadcast();
+
+  /// The session blocked now.
+  BlockSession? get session => applied.isEmpty ? null : applied.last;
+
+  void block(String name) => _blocked.add(name);
+
+  @override
+  Future<BlockerStatus> status() async => current;
+
+  @override
+  Future<List<PickableApp>> apps() async => installed;
+
+  @override
+  Future<void> apply(BlockSession? session) async => applied.add(session);
+
+  @override
+  Future<void> openAccessibilitySettings() async => opened.add('accessibility');
+
+  @override
+  Future<void> openAppInfo() async => opened.add('appInfo');
+
+  @override
+  Stream<String> get blocked => _blocked.stream;
+
+  @override
+  void dispose() {}
+}
+
 /// A data folder and key that outlive one [AppServices], to test restarts.
 class TestDevice {
-  TestDevice() : dir = Directory.systemTemp.createTempSync('pomo_app_test') {
+  /// [platform]: Samsung by default; [BlockerPlatform.none] for an iPad.
+  TestDevice({BlockerPlatform platform = BlockerPlatform.android})
+    : dir = Directory.systemTemp.createTempSync('pomo_app_test'),
+      blocker = FakeAppBlocker(platform: platform) {
     addTearDown(() => dir.deleteSync(recursive: true));
   }
 
   final Directory dir;
   final keys = MemoryKeyStore();
   final alerts = FakeAlerts();
+  final FakeAppBlocker blocker;
 
   /// Opens the app's services like a fresh start of the app would.
   Future<AppServices> open({Clock clock = const SystemClock()}) async {
@@ -70,6 +117,7 @@ class TestDevice {
     return AppServices.fromDatabase(
       db,
       alerts: alerts,
+      appBlocker: blocker,
       clock: clock,
       device: 'test',
     );

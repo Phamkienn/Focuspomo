@@ -9,9 +9,11 @@ import 'data/kv_store.dart';
 import 'data/pomo_database.dart';
 import 'data/session_repository.dart';
 import 'data/task_repository.dart';
+import 'features/blocker/blocker_controller.dart';
 import 'features/settings/settings_controller.dart';
 import 'features/tasks/tasks_controller.dart';
 import 'features/timer/timer_controller.dart';
+import 'services/app_blocker.dart';
 import 'services/timer_alerts.dart';
 
 /// Everything the screens need, created once the database is open.
@@ -24,6 +26,7 @@ class AppServices {
     required this.sessions,
     required this.tasks,
     required this.timer,
+    required this.blocker,
     required this.device,
   });
 
@@ -31,6 +34,7 @@ class AppServices {
   factory AppServices.fromDatabase(
     PomoDatabase db, {
     TimerAlerts alerts = const PlatformTimerAlerts(),
+    AppBlocker? appBlocker,
     Clock clock = const SystemClock(),
     String? device,
   }) {
@@ -51,6 +55,13 @@ class AppServices {
       rules: () => settings.value.timerRules,
     );
     settings.addListener(timer.rulesChanged);
+    final blocker = BlockerController(
+      blocker: appBlocker ?? AppBlocker.forThisDevice(),
+      kv: kv,
+      timer: timer,
+      settings: settings,
+      clock: clock,
+    );
     return AppServices._(
       db: db,
       clock: clock,
@@ -59,6 +70,7 @@ class AppServices {
       sessions: sessions,
       tasks: tasks,
       timer: timer,
+      blocker: blocker,
       device: device,
     );
   }
@@ -70,6 +82,9 @@ class AppServices {
   final SessionRepository sessions;
   final TasksController tasks;
   final TimerController timer;
+
+  /// Blocks distracting apps during a focus (Samsung, Windows).
+  final BlockerController blocker;
 
   /// android / ios / windows: stored with each session.
   final String device;
@@ -92,6 +107,7 @@ class AppServices {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    blocker.dispose();
     timer.dispose();
     tasks.dispose();
     settings.dispose();

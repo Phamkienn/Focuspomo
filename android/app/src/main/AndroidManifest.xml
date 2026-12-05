@@ -46,6 +46,32 @@
         <receiver
             android:name=".TimerDoneReceiver"
             android:exported="false" />
+        <!-- App Blocker (Phase 2): hears only which app comes to the front,
+             never what is on screen (res/xml/pomo_blocker.xml). Only the
+             system can bind it (BIND_ACCESSIBILITY_SERVICE), and only after
+             the user switches it on in Settings → Accessibility. -->
+        <service
+            android:name=".PomoBlockerService"
+            android:label="@string/blocker_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/pomo_blocker" />
+        </service>
+        <!-- The block screen that covers a blocked app. Not exported: only
+             Pomo's own blocker opens it. -->
+        <activity
+            android:name=".BlockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="io.github.phamkienn.pomo.block"
+            android:noHistory="true"
+            android:theme="@style/BlockTheme" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
@@ -61,6 +87,16 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- App Blocker: the apps on the home screen, to choose from, and
+             the home screen itself (never blocked). No QUERY_ALL_PACKAGES. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.HOME"/>
         </intent>
     </queries>
 </manifest>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="blocker_label">Pomo: chặn app khi tập trung</string>
+    <string name="blocker_description">Khi bạn đang tập trung, Pomo che các app trong danh sách chặn bằng màn hình chặn. Pomo chỉ biết tên app vừa mở; không đọc nội dung màn hình, không bấm hay gõ thay bạn, và không có quyền Internet nên không gửi gì ra ngoài.</string>
+</resources>

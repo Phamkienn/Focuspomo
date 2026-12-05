@@ -72,8 +72,16 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
       setState(() => _nameError = 'Đặt tên cho task');
       return;
     }
-    final tasks = AppScope.of(context).tasks;
-    final draft = _draft.copyWith(name: name);
+    final services = AppScope.of(context);
+    final tasks = services.tasks;
+    var draft = _draft.copyWith(name: name);
+    final old = widget.task;
+    // Strict blocking began while the editor was open: keep it on.
+    if (old != null &&
+        services.blocker.strictNow &&
+        services.timer.task.id == old.id) {
+      draft = draft.copyWith(blockApps: old.blockApps);
+    }
     final PomoTask saved;
     if (_isNew) {
       saved = tasks.create(draft);
@@ -144,6 +152,7 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
         services.timer.task.id == t.id;
     final canDelete =
         !_isNew && services.tasks.tasks.length > 1 && !runningThis;
+    final lockedBlocking = runningThis && services.blocker.strictNow;
 
     return Scaffold(
       backgroundColor: c.bgBottom,
@@ -206,6 +215,21 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
                 value: t.examMode,
                 onChanged: (value) => _set(t.copyWith(examMode: value)),
               ),
+              if (services.blocker.supported)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Chặn app khi tập trung'),
+                  subtitle: Text(
+                    lockedBlocking
+                        ? 'Đang chặn nghiêm ngặt · đổi sau khi hết phiên'
+                        : 'Dùng danh sách chặn trong Cài đặt',
+                  ),
+                  value: t.blockApps,
+                  // Strict blocking cannot be undone through the task.
+                  onChanged: lockedBlocking
+                      ? null
+                      : (value) => _set(t.copyWith(blockApps: value)),
+                ),
               _StepperRow(
                 label: 'Mỗi cycle',
                 value: t.focusMinutes,

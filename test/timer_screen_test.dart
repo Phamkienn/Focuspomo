@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pomo/app.dart';
 import 'package:pomo/app_services.dart';
 import 'package:pomo/domain/timer_engine.dart';
+import 'package:pomo/features/tasks/task_editor_screen.dart';
 import 'package:pomo/features/timer/duration_ruler.dart';
 import 'package:pomo/features/timer/tomato_mascot.dart';
 
@@ -361,6 +362,16 @@ void main() {
     await settle(tester);
 
     await tester.enterText(find.byType(EditableText).first, 'TOEIC');
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('split-total')),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(TaskEditorScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     await tester.enterText(find.byKey(const ValueKey('split-total')), '30-40');
     await tester.pump();
     expect(find.text('1×30m = 30m'), findsOneWidget);

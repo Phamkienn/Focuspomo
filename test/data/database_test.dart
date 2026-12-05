@@ -136,10 +136,15 @@ void main() {
           device: 'test',
         ),
       );
+      TaskRepository(
+        db,
+        clock,
+      ).create(const PomoTask(id: '', name: 'Cũ', colorValue: 1));
       // Turn it back into what v0.3 left on disk.
       db.raw
         ..execute('ALTER TABLE sessions DROP COLUMN pauses')
         ..execute('ALTER TABLE sessions DROP COLUMN paused_seconds')
+        ..execute('ALTER TABLE tasks DROP COLUMN block_apps')
         ..userVersion = 1;
       db.close();
 
@@ -149,6 +154,9 @@ void main() {
       final old = SessionRepository(again, clock).byId('old')!;
       expect(old.focusedSeconds, 25 * 60);
       expect((old.pauses, old.pausedSeconds), (0, 0));
+      // Schema 3: an old task blocks apps until told otherwise.
+      final oldTask = TaskRepository(again, clock).all().single;
+      expect((oldTask.name, oldTask.blockApps), ('Cũ', true));
     });
   });
 
@@ -187,9 +195,27 @@ void main() {
       expect(a.cycles, PomoTask.maxCycles, reason: 'clamped');
       expect(tasks.all().map((t) => t.name), ['TOEIC', 'Vocabulary']);
 
-      tasks.save(a.copyWith(focusMinutes: 40, examMode: true));
+      expect(a.blockApps, isTrue, reason: 'blocks by default');
+      tasks.save(
+        a.copyWith(focusMinutes: 40, examMode: true, blockApps: false),
+      );
       expect(tasks.byId(a.id)!.focusMinutes, 40);
       expect(tasks.byId(a.id)!.examMode, isTrue);
+      expect(tasks.byId(a.id)!.blockApps, isFalse);
+      expect(
+        tasks
+            .create(
+              const PomoTask(
+                id: '',
+                name: 'Nghỉ',
+                colorValue: 3,
+                blockApps: false,
+              ),
+            )
+            .blockApps,
+        isFalse,
+      );
+      tasks.archive(tasks.all().last.id);
 
       tasks.reorder([b.id, a.id]);
       expect(tasks.all().map((t) => t.name), ['Vocabulary', 'TOEIC']);

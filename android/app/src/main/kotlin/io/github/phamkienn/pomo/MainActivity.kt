@@ -11,6 +11,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         PomoNotifier.ensureChannels(this)
+        BlockerChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         // How the screen is turned, for the tomato pile's gravity.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pomo/screen")
             .setMethodCallHandler { call, result ->

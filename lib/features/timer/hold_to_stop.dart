@@ -40,6 +40,13 @@ class _HoldToStopState extends State<HoldToStop>
 
   int _pointers = 0;
 
+  @override
+  void didUpdateWidget(HoldToStop oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Strict blocking turns on or off: a hold under way keeps its progress.
+    _progress.duration = widget.holdFor;
+  }
+
   void _onStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed) {
       if (widget.haptics) HapticFeedback.mediumImpact();

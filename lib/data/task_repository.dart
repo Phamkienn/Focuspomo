@@ -38,6 +38,7 @@ class TaskRepository {
       longBreakMinutes: draft.longBreakMinutes,
       longBreakAfter: draft.longBreakAfter,
       examMode: draft.examMode,
+      blockApps: draft.blockApps,
       sortOrder: _nextSortOrder(),
     ).normalized();
     save(task);
@@ -52,8 +53,8 @@ class TaskRepository {
       '''
 INSERT INTO tasks (id, name, color, focus_minutes, cycles,
   short_break_minutes, long_break_minutes, long_break_after, exam_mode,
-  sort_order, archived, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+  block_apps, sort_order, archived, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
   name = excluded.name,
   color = excluded.color,
@@ -63,6 +64,7 @@ ON CONFLICT (id) DO UPDATE SET
   long_break_minutes = excluded.long_break_minutes,
   long_break_after = excluded.long_break_after,
   exam_mode = excluded.exam_mode,
+  block_apps = excluded.block_apps,
   sort_order = excluded.sort_order,
   archived = 0,
   updated_at = excluded.updated_at
@@ -77,6 +79,7 @@ ON CONFLICT (id) DO UPDATE SET
         t.longBreakMinutes,
         t.longBreakAfter,
         t.examMode ? 1 : 0,
+        t.blockApps ? 1 : 0,
         t.sortOrder,
         now,
         now,
@@ -140,6 +143,7 @@ ON CONFLICT (id) DO UPDATE SET
     longBreakMinutes: row['long_break_minutes'] as int,
     longBreakAfter: row['long_break_after'] as int,
     examMode: row['exam_mode'] == 1,
+    blockApps: row['block_apps'] == 1,
     sortOrder: row['sort_order'] as int,
   );
 }

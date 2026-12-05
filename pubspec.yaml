@@ -12,6 +12,9 @@ environment:
 
 dependencies:
   clock: ^1.1.3
+  # Windows app blocker: reads the window in front (program name and
+  # title only). Both were already pulled in by other packages.
+  ffi: ^2.2.0
   flutter:
     sdk: flutter
   flutter_secure_storage: ^11.2.0
@@ -19,6 +22,7 @@ dependencies:
   path_provider: ^2.1.6
   sensors_plus: ^7.1.1
   sqlite3: ^3.9.2
+  win32: ^6.4.0
 
 # SQLite3MultipleCiphers instead of plain SQLite: the local database is
 # encrypted (ChaCha20-Poly1305). The key never leaves the device's secure
