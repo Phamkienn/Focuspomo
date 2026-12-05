@@ -15,6 +15,7 @@ class FakeSchedule {
 
   static const sourceId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
   static const databaseId = 'dddddddddddddddddddddddddddddddd';
+
   /// Made up, built at run time (no token-looking text in the repo).
   static final token = 'ntn_${'x1' * 23}';
 

@@ -631,9 +631,9 @@ class NotionController extends ChangeNotifier
         _entries.where((e) => e.pageId == op.pageId).firstOrNull?.title ??
         'một buổi';
     return switch (op.kind) {
-      'start' => '“$title” → In progress',
+      'start' => '“$title” sang In progress',
       'tick' => 'tick block của “$title”',
-      _ => '“$title” → Done',
+      _ => '“$title” sang Done',
     };
   }
 
@@ -872,26 +872,26 @@ class NotionController extends ChangeNotifier
     if (changed) _put(tagLinksKey, links);
   }
 
-  /// Pomo's tag color for a Notion color.
+  /// Pomo's tag color for a Notion color: the closest one no other tag
+  /// uses yet (else the closest).
   static int colorFor(String? notionColor, List<PomoTask> existing) {
-    const palette = PomoTokens.tagPalette;
-    final pick = switch (notionColor) {
-      'orange' => palette[0],
-      'yellow' => palette[1],
-      'green' => palette[5],
-      'blue' => palette[11],
-      'purple' => palette[9],
-      'pink' => palette[10],
-      'red' => palette[12],
-      'brown' => palette[7],
-      _ => null,
+    const p = PomoTokens.tagPalette;
+    final near = switch (notionColor) {
+      'orange' => [p[0], p[7]],
+      'yellow' => [p[1], p[3]],
+      'green' => [p[5], p[4], p[2]],
+      'blue' => [p[11], p[6]],
+      'purple' => [p[9], p[8]],
+      'pink' => [p[10], p[8]],
+      'red' => [p[12], p[7]],
+      'brown' => [p[7], p[0]],
+      _ => p,
     };
-    if (pick != null) return pick.toARGB32();
     final used = {for (final t in existing) t.colorValue};
-    return palette
+    return near
         .firstWhere(
           (c) => !used.contains(c.toARGB32()),
-          orElse: () => palette.first,
+          orElse: () => near.first,
         )
         .toARGB32();
   }

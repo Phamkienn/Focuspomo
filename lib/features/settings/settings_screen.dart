@@ -10,6 +10,7 @@ import '../../widgets/round_icon_button.dart';
 import '../../widgets/ui_scale.dart';
 import '../blocker/block_list_screen.dart';
 import '../blocker/blocker_setup_sheet.dart';
+import '../notion/notion_screen.dart';
 import '../tasks/task_picker_sheet.dart';
 import '../timer/tomato_mascot.dart';
 import 'settings_controller.dart';
@@ -74,6 +75,7 @@ class SettingsScreen extends StatelessWidget {
             services.settings,
             services.timer,
             services.blocker,
+            services.notion,
           ]),
           builder: (context, _) {
             final s = services.settings.value;
@@ -301,6 +303,18 @@ class SettingsScreen extends StatelessWidget {
                               ),
                             ],
                           ),
+                          const GroupTitle('Notion'),
+                          GroupCard(
+                            children: [
+                              GroupRow(
+                                icon: Icons.event_note_rounded,
+                                title: 'Notion Schedule',
+                                subtitle: notionStatusText(services.notion),
+                                trailing: const _Chevron(),
+                                onTap: () => openNotion(context),
+                              ),
+                            ],
+                          ),
                           const GroupTitle('Task'),
                           GroupCard(
                             children: [
@@ -315,20 +329,30 @@ class SettingsScreen extends StatelessWidget {
                             ],
                           ),
                           const GroupTitle('Dữ liệu & bảo mật'),
-                          const GroupCard(
+                          GroupCard(
                             children: [
-                              GroupRow(
+                              const GroupRow(
                                 icon: Icons.lock_rounded,
-                                title: 'Chỉ lưu trên máy này',
+                                title: 'Lưu trên máy này, có mã hoá',
                                 subtitle:
-                                    'Được mã hoá; khoá nằm trong kho bảo mật '
+                                    'Khoá và token nằm trong kho bảo mật '
                                     'của hệ điều hành',
                               ),
-                              GroupRow(
-                                icon: Icons.wifi_off_rounded,
-                                title: 'Không dùng Internet',
-                                subtitle: 'Không gửi dữ liệu đi đâu',
-                              ),
+                              if (services.notion.connected)
+                                const GroupRow(
+                                  icon: Icons.https_rounded,
+                                  title: 'Chỉ kết nối api.notion.com',
+                                  subtitle:
+                                      'Qua HTTPS, để đọc lịch và ghi tiến độ. '
+                                      'Không nơi nào khác',
+                                )
+                              else
+                                const GroupRow(
+                                  icon: Icons.wifi_off_rounded,
+                                  title: 'Không dùng Internet',
+                                  subtitle:
+                                      'Chưa nối Notion: không gửi gì đi đâu',
+                                ),
                             ],
                           ),
                           const _About(),

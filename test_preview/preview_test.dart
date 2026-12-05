@@ -6,6 +6,7 @@
 @Tags(['preview'])
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -18,10 +19,12 @@ import 'package:pomo/domain/block_list.dart';
 import 'package:pomo/domain/focus_session.dart';
 import 'package:pomo/domain/task.dart';
 import 'package:pomo/features/blocker/block_list_screen.dart';
+import 'package:pomo/features/notion/notion_screen.dart';
 import 'package:pomo/features/settings/settings_screen.dart';
 import 'package:pomo/services/app_blocker.dart';
 import 'package:pomo/theme/tokens.dart';
 
+import '../test/support/fake_schedule.dart';
 import '../test/support/test_app.dart';
 import 'icon_painter.dart';
 
@@ -368,6 +371,86 @@ void main() {
     await tester.tap(find.byTooltip('Thống kê'));
     await frames(tester, 1600);
     await shoot('ipad-summary');
+    await close(tester, services);
+  });
+
+  // Notion (Phase 3), with a made-up schedule.
+  Future<AppServices> launchWithNotion(
+    WidgetTester tester,
+    Size size,
+    double dpr, {
+    bool connect = true,
+  }) async {
+    tester.view.physicalSize = size * dpr;
+    tester.view.devicePixelRatio = dpr;
+    addTearDown(tester.view.reset);
+    final device = TestDevice();
+    final schedule = FakeSchedule(device.notion);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    schedule
+      ..add(
+        'W2 · Reading + Listening',
+        today,
+        types: ['🔤 Vocabulary', '🎧 Listening'],
+        todos: [
+          'Block 1 · Vocabulary (15–20 min): 20 new cards',
+          'Block 2 · Listening (10–15 min): short talks',
+          'Block 3 · Reading drill (30–40 min): two passages',
+        ],
+      )
+      ..add(
+        'Foundation: finish the word deck',
+        today.subtract(const Duration(days: 3)),
+        end: today.add(const Duration(days: 17)),
+        status: 'In progress',
+      );
+    final services = await device.open();
+    if (connect) {
+      final check = await services.notion.check(FakeSchedule.token);
+      await services.notion.connect(FakeSchedule.token, check);
+      final entry = services.notion.today().today.single;
+      final reading = services.tasks.tasks.firstWhere((t) => t.name == 'Đọc');
+      services.notion.rememberTag('Reading drill', reading);
+      // As if Block 1 was done earlier today.
+      services.notion.blockDone(
+        services.notion.plan(entry, [entry.blocks.first])!,
+        0,
+      );
+    }
+    await tester.pumpWidget(PomoApp(services: services));
+    await tester.pump(const Duration(milliseconds: 400));
+    return services;
+  }
+
+  testWidgets('screenshot phone notion', (tester) async {
+    var services = await launchWithNotion(
+      tester,
+      const Size(384, 832),
+      3,
+      connect: false,
+    );
+    final context = tester.element(find.byTooltip('Cài đặt'));
+    unawaited(openNotion(context));
+    await frames(tester, 600);
+    await shoot('phone-notion-setup');
+    await close(tester, services);
+
+    services = await launchWithNotion(tester, const Size(384, 832), 3);
+    await tester.tap(find.byTooltip('Hôm nay (Notion)'));
+    await frames(tester, 800);
+    await shoot('phone-today');
+    await tester.tap(find.text('Bắt đầu cả buổi'));
+    await frames(tester, 1400);
+    await shoot('phone-session');
+    await close(tester, services);
+  });
+
+  testWidgets('screenshot ipad today', (tester) async {
+    final services = await launchWithNotion(tester, const Size(1180, 820), 2);
+    await tester.tap(find.byTooltip('Hôm nay (Notion)'));
+    await frames(tester, 800);
+    await shoot('ipad-today');
     await close(tester, services);
   });
 

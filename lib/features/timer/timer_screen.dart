@@ -5,9 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_services.dart';
+import '../../domain/session_run.dart';
 import '../../domain/task.dart';
 import '../../domain/timer_engine.dart';
 import '../blocker/blocker_controller.dart';
+import '../notion/today_sheet.dart';
 import '../../theme/pomo_theme.dart';
 import '../../widgets/round_icon_button.dart';
 import '../pile/tilt.dart';
@@ -139,13 +141,11 @@ class _TimerScreenState extends State<TimerScreen>
     widget.onAdjusting?.call(true);
   }
 
-  /// Keeps the new length for the task.
+  /// Keeps the new length for the task (or the session's block).
   void _closeRuler() {
     if (!_adjusting) return;
-    final task = _timer!.task;
-    if (_draft != task.focusMinutes) {
-      AppScope.of(context).tasks.save(task.copyWith(focusMinutes: _draft));
-    }
+    final timer = _timer!;
+    if (_draft != timer.task.focusMinutes) timer.setFocusMinutes(_draft);
     setState(() => _adjusting = false);
     _ruler.reverse();
     widget.onAdjusting?.call(false);
@@ -234,7 +234,11 @@ class _TimerScreenState extends State<TimerScreen>
   Widget build(BuildContext context) {
     final services = AppScope.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([services.settings, services.blocker]),
+      listenable: Listenable.merge([
+        services.settings,
+        services.blocker,
+        services.notion,
+      ]),
       builder: (context, _) {
         final settings = services.settings.value;
         return PopScope(
@@ -342,9 +346,7 @@ class _TimerScreenState extends State<TimerScreen>
         final rules = timer.rules;
         // No pause button in exam mode or with pausing turned off.
         final pausing =
-            !timer.task.examMode &&
-            rules.maxPauses > 0 &&
-            rules.pauseMinutes > 0;
+            !timer.examMode && rules.maxPauses > 0 && rules.pauseMinutes > 0;
         // Strict blocking: stopping takes a long hold.
         final blocker = _blocker!;
         final strict = blocker.strictNow;
@@ -370,6 +372,9 @@ class _TimerScreenState extends State<TimerScreen>
                     onSettings: widget.onSettings,
                     onSummary: widget.onSummary,
                     onCalendar: widget.onCalendar,
+                    onToday: AppScope.of(context).notion.connected
+                        ? () => showTodaySheet(context)
+                        : null,
                   ),
                 ),
               ),
@@ -552,7 +557,7 @@ class _TimerScreenState extends State<TimerScreen>
                         scale: s,
                         primary: true,
                       ),
-                      if (state.cycle > 1) ...[
+                      if (state.cycle > 1 && timer.run == null) ...[
                         SizedBox(height: 10 * s),
                         _Pill(
                           label: 'Về cycle 1',
@@ -827,6 +832,10 @@ class _IdleDetails extends StatelessWidget {
           scale: s,
           onTap: () => showTaskPicker(context),
         ),
+        if (timer.run case final run?) ...[
+          SizedBox(height: 10 * s),
+          _RunNote(timer: timer, run: run, scale: s),
+        ],
         if (state.totalCycles > 1) ...[
           SizedBox(height: 12 * s),
           Row(
@@ -855,6 +864,49 @@ class _IdleDetails extends StatelessWidget {
   }
 }
 
+/// In a study session: which block is next, and a way out.
+class _RunNote extends StatelessWidget {
+  const _RunNote({required this.timer, required this.run, required this.scale});
+
+  final TimerController timer;
+  final SessionRun run;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = scale;
+    final block = run.blockAt(timer.state.cycle);
+    final text = [
+      run.title,
+      if (run.blocks.length > 1)
+        'block ${timer.runIndex + 1}/${run.blocks.length}',
+      block.label,
+    ].join(' · ');
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 24 * s),
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: _textStyle(context, 14 * s, FontWeight.w700),
+          ),
+        ),
+        TextButton(
+          onPressed: timer.leaveRun,
+          child: Text(
+            'Rời buổi này',
+            style: TextStyle(fontSize: 14 * s, fontWeight: FontWeight.w800),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _FocusDetails extends StatelessWidget {
   const _FocusDetails({
     required this.timer,
@@ -870,8 +922,11 @@ class _FocusDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = timer.state;
     final s = scale;
+    final run = timer.run;
     final info = [
-      timer.task.name,
+      if (run != null) run.blockAt(state.cycle).label else timer.task.name,
+      if (run != null && run.blocks.length > 1)
+        'block ${timer.runIndex + 1}/${run.blocks.length}',
       if (state.totalCycles > 1) 'cycle ${state.cycle}/${state.totalCycles}',
       if (state.extending) 'thêm giờ',
     ].join(' · ');
@@ -1303,11 +1358,19 @@ class _Pill extends StatelessWidget {
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({this.onSettings, this.onSummary, this.onCalendar});
+  const _TopBar({
+    this.onSettings,
+    this.onSummary,
+    this.onCalendar,
+    this.onToday,
+  });
 
   final VoidCallback? onSettings;
   final VoidCallback? onSummary;
   final VoidCallback? onCalendar;
+
+  /// Today's sessions from Notion (only once connected).
+  final VoidCallback? onToday;
 
   @override
   Widget build(BuildContext context) {
@@ -1321,6 +1384,14 @@ class _TopBar extends StatelessWidget {
               tooltip: 'Cài đặt',
               onPressed: onSettings!,
             ),
+          if (onToday != null) ...[
+            const SizedBox(width: 10),
+            RoundIconButton(
+              icon: Icons.event_note_rounded,
+              tooltip: 'Hôm nay (Notion)',
+              onPressed: onToday!,
+            ),
+          ],
           const Spacer(),
           if (onSummary != null)
             RoundIconButton(
