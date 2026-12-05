@@ -6,20 +6,17 @@
 2. **Không bao giờ commit secret:** token Notion, mật khẩu, khoá ký (`.jks`), file `.env`.
    `.gitignore` đã chặn sẵn các loại file này. **gitleaks** quét toàn bộ lịch sử git mỗi lần push (CI),
    và trước mỗi commit nếu bật hook (`git config core.hooksPath .githooks`).
-3. **Phase 0–2 không có quyền Internet** (khung app, lõi offline, App Blocker không cần mạng).
-   CI đọc bản APK: nếu app xin quyền nào ngoài danh sách
+3. **Quyền của app tối thiểu.** CI đọc bản APK: nếu app xin quyền nào ngoài danh sách
    [`tool/allowed_android_permissions.txt`](tool/allowed_android_permissions.txt) thì build báo lỗi.
    Thêm một dòng vào danh sách đó là một quyết định bảo mật, phải ghi lý do trong commit.
    Hiện app chỉ xin: **thông báo** (`POST_NOTIFICATIONS`), **báo thức đúng giờ**
-   (`USE_EXACT_ALARM`, và `SCHEDULE_EXACT_ALARM` chỉ cho Android 12) để báo hết giờ khi app đóng, và từ v0.5.1
-   `POST_PROMOTED_NOTIFICATIONS` để Android 16 hiện đếm ngược thành Live Update (chỉ là cách hiển thị, không thêm khả năng nào).
+   (`USE_EXACT_ALARM`, và `SCHEDULE_EXACT_ALARM` chỉ cho Android 12) để báo hết giờ khi app đóng,
+   `POST_PROMOTED_NOTIFICATIONS` (từ v0.5.1) để Android 16 hiện đếm ngược thành Live Update (chỉ là cách hiển thị),
+   và **Internet** (từ v0.6.0) chỉ cho Notion (mục 7). Phase 0–2 (v0.1–v0.5) không có quyền Internet.
    **Màn hình khoá**: đếm ngược và mọi thông báo của Pomo (Samsung), Hoạt động trực tiếp (iPad) chỉ ghi "Đang tập trung",
-   "Nghỉ ngắn", số cycle và giờ; **không có tên task** hay nội dung nào khác. Test trong CI kiểm tra từng chữ app gửi vào
-   thông báo. Hoạt động trực tiếp trên iPad không xin push token: chỉ app trên máy cập nhật được, không có gì gửi ra ngoài.
-   **Từ Phase 3** (sync với Notion) mới thêm quyền Internet, và chỉ dùng cho **api.notion.com** qua HTTPS:
-   code có danh sách địa chỉ được phép (gọi địa chỉ khác là bị chặn) và CI kiểm tra không có địa chỉ mạng nào khác trong code.
-   Android chỉ có quyền Internet kiểu bật/tắt, không giới hạn được theo địa chỉ, nên lớp giới hạn này nằm trong code của repo.
-4. **Không SDK bên thứ ba** (analytics, quảng cáo, báo lỗi). App không gửi dữ liệu đi đâu.
+   "Nghỉ ngắn", số cycle và giờ; **không có tên task**, tên block hay nội dung Notion nào. Test trong CI kiểm tra từng chữ
+   app gửi vào thông báo. Hoạt động trực tiếp trên iPad không xin push token: chỉ app trên máy cập nhật được.
+4. **Không SDK bên thứ ba** (analytics, quảng cáo, báo lỗi). Ngoài Notion (mục 7), app không gửi dữ liệu đi đâu.
    Analytics của Flutter cũng tắt khi build.
 5. **Dữ liệu trên máy** (từ Phase 1a): một file SQLite mã hoá bằng SQLite3MultipleCiphers (ChaCha20-Poly1305).
    Khoá là 32 byte ngẫu nhiên, tạo trên máy lúc mở app lần đầu, chỉ nằm trong kho khoá của hệ điều hành
@@ -46,9 +43,29 @@
      không cài hook vào chương trình khác, không cần quyền Administrator. Tiêu đề cửa sổ chỉ được so trong bộ nhớ, không lưu.
      Thu nhỏ cửa sổ không chờ chương trình kia trả lời, nên chương trình bị treo không làm Pomo treo theo.
    - **iPad**: không chặn (Apple không cho), chỉ nhắc bật Tập trung (Focus).
-7. **Notion** (từ Phase 3): mỗi máy một integration token riêng, quyền tối thiểu, chỉ kết nối database Schedule.
-   Token chỉ lưu trong kho khoá của máy, không bao giờ nằm trong repo hay file.
-   App chỉ nói chuyện qua HTTPS với `api.notion.com`.
+7. **Mạng và Notion** (từ v0.6.0). Internet chỉ dùng cho một việc: đọc và ghi tiến độ database Schedule.
+   Chưa kết nối Notion thì app không gửi gì ra ngoài.
+   - **Một cửa duy nhất.** Mọi kết nối đi qua một file, [`lib/services/notion/notion_http.dart`](lib/services/notion/notion_http.dart).
+     Trước khi gửi, file này kiểm tra: HTTPS, đúng `api.notion.com`, cổng 443, đường dẫn `/v1/…`;
+     không đi theo chuyển hướng, không qua proxy, chứng chỉ sai là ngắt. Phía Android, `network_security_config.xml`
+     cấm HTTP thường và chỉ tin chứng chỉ gốc của hệ thống (chứng chỉ người dùng tự cài không được tin, nên không
+     "nghe lén" được token qua proxy).
+   - **CI chặn đường khác:** [`tool/check_network.sh`](tool/check_network.sh) báo lỗi nếu trong code có địa chỉ nào khác
+     `https://api.notion.com`, có code mở kết nối ngoài file trên (Dart, Kotlin, Swift, C++), hoặc `pubspec.lock` có
+     thư viện HTTP, WebView, analytics, báo lỗi hay quảng cáo.
+   - **Chỉ những yêu cầu cần thiết.** App chỉ được đọc (tìm, xem database, xem trang và to-do) và ghi đúng 2 kiểu:
+     đổi **Status** của một buổi, **tick một to-do**. Lệnh xoá, đổi tên, tạo trang hay sửa nội dung bị chặn ngay trong code
+     (test kiểm tra). Trước khi ghi, app đọc lại để chắc trang đó nằm trong Schedule và to-do đó thuộc đúng buổi;
+     chỉ đặt Done khi mọi to-do đã tick. Tắt "Ghi tiến độ vào Notion" thì app chỉ đọc.
+   - **Mỗi máy một integration token**, quyền Read + Update content (không Insert, không thông tin người dùng),
+     chỉ Connect database Schedule. App kiểm tra và báo nếu integration thấy trang nằm ngoài Schedule.
+     Token chỉ nằm trong **kho khoá của máy** (Android Keystore; iPad Keychain, chỉ máy này, không lên iCloud;
+     Windows DPAPI gắn với tài khoản Windows), không trong database của app, log hay thông báo lỗi;
+     ngắt kết nối là xoá token.
+     Không bao giờ dán token vào chat, email hay repo.
+   - **Dữ liệu Notion trên máy:** bản sao các buổi gần đây (7 ngày trước đến 14 ngày tới) và nhật ký sync nằm trong
+     database mã hoá của app (mục 5). Lỗi chỉ ghi mã lỗi của Notion, không ghi nội dung trả về.
+   - Trong repo chỉ có dữ liệu Notion **giả** (test, ảnh chụp màn hình).
 8. **Chuỗi cung ứng:**
    - `pubspec.lock` phải khớp và đúng hash (`flutter pub get --enforce-lockfile`).
    - GitHub Actions ghim theo commit SHA và chỉ dùng action của chính GitHub (`actions/*`).

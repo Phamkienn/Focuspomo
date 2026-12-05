@@ -10,6 +10,8 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
   <img src="docs/screenshots/phone-paused.png" width="160" alt="Tạm dừng khi bị gián đoạn">
   <img src="docs/screenshots/phone-blocking.png" width="160" alt="Đang chặn app ở chế độ nghiêm ngặt">
   <img src="docs/screenshots/phone-block-list.png" width="160" alt="Danh sách chặn app">
+  <img src="docs/screenshots/phone-today.png" width="160" alt="Hôm nay: các buổi học từ Notion Schedule">
+  <img src="docs/screenshots/phone-session.png" width="160" alt="Đang chạy cả buổi học, block 1/2">
   <img src="docs/screenshots/phone-summary.png" width="160" alt="Thống kê">
   <img src="docs/screenshots/phone-calendar.png" width="160" alt="Lịch các phiên">
   <img src="docs/screenshots/phone-settings.png" width="160" alt="Cài đặt">
@@ -55,7 +57,7 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
     không sửa được danh sách, không tắt được hai công tắc này cho đến hết phiên.
   - Không bao giờ chặn: Điện thoại, Tin nhắn, bàn phím, màn hình chính, Cài đặt, Google Maps, app xác thực 2 bước
     (Samsung); Explorer, Task Manager, màn hình khoá (Windows). App ngân hàng không có trong gợi ý, chỉ bị chặn nếu bạn tự chọn.
-- **v0.5.1** (bản này):
+- **v0.5.1**:
   - **Đếm giờ trên màn hình khoá**: bật màn hình lên lúc Pomo đang chạy là thấy thời gian còn lại, kể cả khi Pomo đang đóng.
     Samsung: thông báo đếm ngược (im lặng) hiện trên màn hình khoá. iPad (iPadOS 17 trở lên): Hoạt động trực tiếp (Live Activity).
     Xem [Đếm giờ trên màn hình khoá](#đếm-giờ-trên-màn-hình-khoá).
@@ -65,7 +67,19 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
   - Chặn app chắc hơn: dịch vụ chặn tự kiểm tra lại danh sách luôn cho phép (Điện thoại, Tin nhắn…), quên danh sách của phiên
     ngay khi phiên hết; Windows không bị treo theo chương trình bị treo.
   - Cài trên Samsung: Play Protect chặn vì Pomo dùng dịch vụ Trợ năng. Cách cài: [Play Protect chặn cài](#samsung-play-protect-chặn-cài).
-- **Phase 3** (tiếp theo): kết nối Notion Schedule. Từ đây app mới có Internet, và chỉ tới `api.notion.com`.
+- **Phase 3** ✅ (v0.6.0, bản này): **Notion Schedule**.
+  - Kết nối database **Schedule** trong Notion, mỗi máy một integration riêng: [Kết nối Notion](#kết-nối-notion-schedule).
+  - Nút **Hôm nay** (biểu tượng tờ lịch, góc trên bên trái đồng hồ): các buổi hôm nay, buổi trễ chưa xong, mục tiêu dài ngày
+    (còn bao nhiêu ngày). Mỗi buổi tách thành các **block** từ to-do trong trang (ví dụ `Block 1 · Vocabulary (15–20 min)`),
+    kèm **gợi ý chia cycle** theo số phút ghi trong block.
+  - **Bắt đầu cả buổi**: chạy hết các block liền nhau, nghỉ giữa các block, tự sang block sau. Chạm một block để chạy riêng block đó.
+    Tag của block lấy từ cột **Task type** (Pomo tự tạo tag cùng màu); block không khớp thì Pomo hỏi một lần rồi nhớ.
+  - **Ghi tiến độ vào Notion** (bật sẵn, tắt được): bắt đầu thì Status thành **In progress**, xong block nào tick to-do đó,
+    xong hết thì **Done**. Pomo không bao giờ xoá, đổi tên hay tạo dòng trong Notion.
+  - Không có mạng vẫn dùng được: Pomo giữ bản sao gần nhất, các thay đổi chờ và gửi lại theo thứ tự khi có mạng.
+    **Nhật ký sync** trong màn Notion.
+  - Từ bản này app có quyền **Internet**, nhưng chỉ nói chuyện với `api.notion.com` qua HTTPS, và chỉ sau khi bạn kết nối.
+    Chi tiết: [SECURITY.md](SECURITY.md) mục 7.
 - Lộ trình đầy đủ: [docs/PLAN.md](docs/PLAN.md) mục 7. Thiết kế: [docs/design/DESIGN_REFERENCE.md](docs/design/DESIGN_REFERENCE.md).
 
 ## Cách dùng nhanh
@@ -89,6 +103,10 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
 | Đẩy đống cà chua | Chạm vào đống, hoặc nghiêng/lật máy (Samsung, iPad). Máy nằm phẳng thì cà chua nằm dưới đáy |
 | Chữ và nút to hơn | **Cài đặt** → **Giao diện** → **Cỡ giao diện** |
 | Xem giờ mà không mở khoá | Bật màn hình lên: đếm giờ nằm trên màn hình khoá. Không thấy thì xem [mục này](#đếm-giờ-trên-màn-hình-khoá) |
+| Kết nối Notion | **Cài đặt** → **Notion** → **Notion Schedule**, làm theo 4 bước (mỗi máy một lần). Xem [mục này](#kết-nối-notion-schedule) |
+| Học theo lịch Notion | Nút **Hôm nay** (tờ lịch, góc trên bên trái) → **Bắt đầu cả buổi**, hoặc chạm một block để chạy riêng |
+| Đổi cách chia cycle của block | Trong **Hôm nay**, bấm ô `1×15m` bên phải block → chọn cách chia khác. Pomo nhớ cho lần sau |
+| Ra khỏi buổi đang chạy | Dừng (giữ để dừng), rồi bấm **Rời buổi này**. Chọn task khác cũng rời buổi |
 
 Đang tập trung thì không vuốt sang màn khác được, để khỏi lỡ tay. Nút Back của Samsung luôn đưa về đồng hồ.
 
@@ -105,8 +123,8 @@ và hiện trạng thái **Đã bật** khi xong.
    thì bỏ ra, thêm vào **Ứng dụng không bao giờ ngủ** (Chăm sóc thiết bị → Pin → Giới hạn sử dụng nền). Tên mục có thể hơi khác
    tuỳ bản One UI.
 
-Pomo chỉ biết **tên app vừa mở** để so với danh sách: không đọc nội dung màn hình, không lưu lịch sử app, không có quyền
-Internet. Samsung vẫn hiện cảnh báo chung "app này có thể đọc màn hình" cho mọi dịch vụ Trợ năng; Pomo đã khai báo với hệ
+Pomo chỉ biết **tên app vừa mở** để so với danh sách: không đọc nội dung màn hình, không lưu lịch sử app, không gửi gì
+ra ngoài. Samsung vẫn hiện cảnh báo chung "app này có thể đọc màn hình" cho mọi dịch vụ Trợ năng; Pomo đã khai báo với hệ
 thống là **không** lấy nội dung cửa sổ (chi tiết: [SECURITY.md](SECURITY.md)).
 
 **Giới hạn cần biết**
@@ -141,6 +159,40 @@ Android 16 trở lên còn có thể hiện đếm giờ thành chip nhỏ trên
 
 Không có gì gửi ra ngoài máy: không dùng thông báo đẩy, chỉ Pomo trên iPad cập nhật được dòng này.
 
+### Kết nối Notion Schedule
+
+Làm một lần **trên mỗi máy** (Samsung, iPad, Windows), mỗi máy một integration riêng: mất máy nào thì chỉ cần thu hồi token
+của máy đó. Trong app: **Cài đặt** → **Notion** → **Notion Schedule**, màn này có đủ các bước và nút chép địa chỉ.
+
+1. Trên trình duyệt, mở `notion.so/profile/integrations` → **New integration** → loại **Internal**. Đặt tên theo máy,
+   ví dụ `Pomo · Samsung`.
+2. Mục **Capabilities**: bật **Read content** và **Update content**; **tắt Insert content**; mục user chọn
+   **No user information**. Lưu.
+3. Mở database **Schedule** trong Notion → nút **•••** → **Connections** → chọn integration vừa tạo.
+   Chỉ Connect đúng database Schedule, **đừng** Connect trang cha chứa nó (integration sẽ thấy cả các trang khác;
+   Pomo kiểm tra và cảnh báo nếu thấy).
+4. Trong trang integration, chép **Internal Integration Secret** (bắt đầu bằng `ntn_`), dán vào ô trong Pomo → **Kiểm tra**.
+   Thấy **Cấu trúc đúng** và **Quyền vừa đủ** → **Kết nối**.
+
+Token chỉ nằm trong kho khoá của máy đó. **Không dán token vào chat, email hay ghi chú**, và không cần gửi cho ai.
+Đổi máy hoặc lộ token: vào trang integration ở bước 1 → chọn integration của máy đó → tạo lại secret hoặc xoá integration,
+rồi trong Pomo bấm **Ngắt kết nối** và làm lại bước 4.
+
+**Pomo cần database Schedule có các cột** (tên đúng như dưới; cột khác như Assignee thì Pomo không đọc):
+
+| Cột | Kiểu | Pomo dùng để |
+|---|---|---|
+| `Task name` | Title | Tên buổi |
+| `Due date` | Date | Ngày học. Có ngày kết thúc thì là **mục tiêu dài ngày** |
+| `Status` | Status, có `In progress` và `Done` | Biết buổi nào xong, và ghi tiến độ |
+| `Task type` | Multi-select | Chọn tag (Pomo tạo tag cùng tên, cùng màu) |
+
+Mỗi **to-do** trong trang của buổi là một block. Số phút lấy từ chữ trong to-do: `20 min`, `15–20 phút`, `1h30`, `1 tiếng`…
+Không có to-do thì cả trang là một block. Sai cột thì Pomo dừng sync, không ghi gì, và nói cột nào sai.
+
+**Sync**: khi mở Hôm nay, khi quay lại app, và 15 phút một lần lúc app đang mở. Pomo chỉ đọc các buổi từ 7 ngày trước đến
+14 ngày tới (cùng các mục tiêu đang chạy), và chỉ đọc lại trang nào vừa đổi trong Notion.
+
 ## Tải và cài
 
 Bản cài nằm ở mục **Releases** của repo. Repo private nên phải **đăng nhập GitHub** trên trình duyệt mới tải được.
@@ -151,7 +203,7 @@ Bản cài nằm ở mục **Releases** của repo. Repo private nên phải **�
 | **Windows** | `pomo-…-windows-x64.zip` | Giải nén vào một thư mục, ví dụ `C:\Apps\Pomo` → chạy `pomo.exe`. Windows báo "Windows protected your PC" vì app chưa ký số → **More info** → **Run anyway**. |
 | **iPad** | `pomo-…-ipad-unsigned.ipa` | Cài từ Windows bằng **Sideloadly** + Apple ID miễn phí, ký lại mỗi 7 ngày. Xem [Cài trên iPad](#cài-trên-ipad-miễn-phí) ngay dưới. |
 
-Biết máy đang cài bản nào: **Cài đặt** → cuối trang, ví dụ `Phiên bản 0.5.1+22 · a1b2c3d`.
+Biết máy đang cài bản nào: **Cài đặt** → cuối trang, ví dụ `Phiên bản 0.6.0+30 · a1b2c3d`.
 
 ### Samsung: Play Protect chặn cài
 
@@ -183,9 +235,9 @@ miễn phí khi cài. Không cần máy Mac, không tốn tiền; đổi lại p
 
 **Lấy file `.ipa`**
 
-5. Trên GitHub: tab **Actions** → **Build iPad (unsigned .ipa)** → **Run workflow** (để *Use workflow from* là `main`). Ô *release-tag* gõ `v0.5.1`
+5. Trên GitHub: tab **Actions** → **Build iPad (unsigned .ipa)** → **Run workflow** (để *Use workflow from* là `main`). Ô *release-tag* gõ `v0.6.0`
    để file được đính luôn vào mục **Releases** của bản đó. Chờ khoảng 15–25 phút.
-6. Tải `pomo-0.5.1-…-ipad-unsigned.ipa` ở **Releases** (hoặc trong lần chạy workflow, mục *Artifacts*, giữ 14 ngày).
+6. Tải `pomo-0.6.0-…-ipad-unsigned.ipa` ở **Releases** (hoặc trong lần chạy workflow, mục *Artifacts*, giữ 14 ngày).
 
 **Cài**
 
@@ -214,19 +266,19 @@ miễn phí khi cài. Không cần máy Mac, không tốn tiền; đổi lại p
 
 | Workflow | Chạy khi | Kết quả |
 |---|---|---|
-| **CI** | Mỗi lần push | Quét secret, kiểm tra code, test, build APK (mở lần chạy → mục *Artifacts*) |
-| **Release** | Bấm tay: tab **Actions** → **Release** → **Run workflow** → gõ phiên bản ghi trong `pubspec.yaml` (bản này: `v0.5.1`). Gõ sai thì workflow dừng và báo số đúng | APK + bản Windows → mục **Releases** |
-| **Build iPad** | Bấm tay, ô *release-tag* gõ tag cần đính (ví dụ `v0.5.1`) | File `.ipa` (máy macOS tốn quota gấp ~10 lần nên không chạy tự động). Cài: [Cài trên iPad](#cài-trên-ipad-miễn-phí) |
+| **CI** | Mỗi lần push | Quét secret, kiểm tra chỉ có đường mạng tới `api.notion.com`, kiểm tra code, test, build APK (mở lần chạy → mục *Artifacts*) |
+| **Release** | Bấm tay: tab **Actions** → **Release** → **Run workflow** → gõ phiên bản ghi trong `pubspec.yaml` (bản này: `v0.6.0`). Gõ sai thì workflow dừng và báo số đúng | APK + bản Windows → mục **Releases** |
+| **Build iPad** | Bấm tay, ô *release-tag* gõ tag cần đính (ví dụ `v0.6.0`) | File `.ipa` (máy macOS tốn quota gấp ~10 lần nên không chạy tự động). Cài: [Cài trên iPad](#cài-trên-ipad-miễn-phí) |
 | **Create Android release key** | Bấm tay, **chỉ một lần** (các bước ở [SECURITY.md](SECURITY.md)) | Tạo khoá ký Android, lưu vào secret, kèm bản sao lưu mã hoá cho bạn giữ |
 
 ## Cấu trúc
 
 | Thư mục | Nội dung |
 |---|---|
-| `lib/` | Code app (Flutter/Dart): `domain/` luật bộ đếm giờ, gợi ý chia cycle và danh sách chặn, `data/` database mã hoá, `features/` các màn hình, `services/` thông báo và bộ chặn app từng máy (`windows_blocker.dart`, `win32_windows_api.dart`), `theme/` màu và font |
+| `lib/` | Code app (Flutter/Dart): `domain/` luật bộ đếm giờ, gợi ý chia cycle và danh sách chặn, `data/` database mã hoá, `features/` các màn hình, `services/` thông báo, bộ chặn app từng máy (`windows_blocker.dart`, `win32_windows_api.dart`) và `notion/` (kết nối Notion: `notion_http.dart` là đường mạng duy nhất của app), `features/notion/` màn Notion, Hôm nay và sync, `theme/` màu và font |
 | `test/` | Test chạy trong CI |
 | `test_preview/` | Vẽ ảnh chụp màn hình cho `docs/screenshots/` và ảnh gốc của icon |
-| `tool/` | Script: tạo icon, kiểm tra quyền Android |
+| `tool/` | Script: tạo icon, kiểm tra quyền Android (`check_android_permissions.sh`), kiểm tra mạng (`check_network.sh`) |
 | `android/…/kotlin/` | Thông báo Android: đếm ngược trên màn hình khoá + báo hết giờ (`PomoNotifier.kt`); chặn app: dịch vụ Trợ năng (`PomoBlockerService.kt`), app luôn cho phép (`AlwaysAllowed.kt`), màn chặn (`BlockActivity.kt`), cấu hình ở `res/xml/pomo_blocker.xml` |
 | `ios/Runner/` | Thông báo iPad (`AppDelegate.swift`), bật và cập nhật đếm giờ trên màn hình khoá (`LockScreenCountdown.swift`) |
 | `ios/PomoTimer/` | Phần mở rộng vẽ đếm giờ trên màn hình khoá iPad (Live Activity) |

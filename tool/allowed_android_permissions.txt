@@ -19,3 +19,11 @@ android.permission.SCHEDULE_EXACT_ALARM
 # no data access; the user can switch it off in the app's notification
 # settings.
 android.permission.POST_PROMOTED_NOTIFICATIONS
+#
+# Notion Schedule sync (Phase 3, v0.6.0): HTTPS to api.notion.com only.
+# Every request is checked in lib/services/notion/notion_http.dart (host,
+# scheme, port, path, method, body); tool/check_network.sh fails CI if
+# any other network path appears. Plain HTTP is refused by
+# res/xml/network_security_config.xml. Nothing is sent until the user
+# connects Notion in Settings.
+android.permission.INTERNET

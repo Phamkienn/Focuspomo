@@ -1,7 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Phase 1 has NO internet permission on purpose (see SECURITY.md).
-         CI fails if a release build asks for any permission that is not
-         listed in tool/allowed_android_permissions.txt. -->
+    <!-- CI fails if a release build asks for any permission that is not
+         listed in tool/allowed_android_permissions.txt (see SECURITY.md). -->
+
+    <!-- Phase 3: Notion Schedule sync, HTTPS to api.notion.com only. The
+         app checks every request (lib/services/notion/notion_http.dart);
+         tool/check_network.sh fails CI if any other network path appears.
+         Plain HTTP is refused (res/xml/network_security_config.xml). -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Timer notifications: the countdown and the "time's up" alert. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -21,7 +26,8 @@
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config">
         <activity
             android:name=".MainActivity"
             android:exported="true"

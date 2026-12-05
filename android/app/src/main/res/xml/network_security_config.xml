@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app talks only to https://api.notion.com (Notion Schedule sync).
+     No plain HTTP anywhere, and only the system's certificate authorities:
+     a certificate the user (or a profile) installs is not trusted, so a
+     proxy cannot read the Notion token. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

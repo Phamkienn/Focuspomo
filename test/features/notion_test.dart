@@ -267,6 +267,15 @@ void main() {
       expect(app.timer.state.totalCycles, 2);
       expect(app.timer.task.name, 'Vocabulary');
       expect(app.timer.remaining, const Duration(minutes: 20));
+      // The lock screen never shows the plan, the block or the tag.
+      final alerts = device.alerts;
+      final shown = [alerts.runningTitle, alerts.runningText, alerts.doneTitle];
+      expect(shown.whereType<String>(), hasLength(3));
+      for (final text in shown.whereType<String>()) {
+        for (final word in ['W1', 'Practice', 'Vocabulary', 'Block']) {
+          expect(text, isNot(contains(word)));
+        }
+      }
       await settle(app);
       expect(schedule.page('W1 · Practice').status, 'In progress');
 

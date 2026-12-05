@@ -1,6 +1,6 @@
 name: Checks
 
-# Secret scan + format + analyze + tests. Called by CI and Release.
+# Secret scan + network allowlist + format + analyze + tests. Called by CI and Release.
 on:
   workflow_call:
 
@@ -37,6 +37,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Network allowlist (only https://api.notion.com)
+        run: bash tool/check_network.sh
       - uses: ./.github/actions/setup-flutter
       - name: Get packages (must match pubspec.lock, hashes checked)
         run: flutter pub get --enforce-lockfile

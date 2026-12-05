@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fails when a release APK requests a permission that is not listed in
-# tool/allowed_android_permissions.txt (for example INTERNET in Phase 1).
+# tool/allowed_android_permissions.txt.
 set -euo pipefail
 
 apk="${1:-build/app/outputs/flutter-apk/app-release.apk}"
