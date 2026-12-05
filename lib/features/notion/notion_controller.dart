@@ -1,0 +1,1038 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+
+import '../../core/clock.dart';
+import '../../core/dates.dart';
+import '../../data/kv_store.dart';
+import '../../data/token_store.dart';
+import '../../domain/cycle_planner.dart';
+import '../../domain/schedule.dart';
+import '../../domain/session_run.dart';
+import '../../domain/task.dart';
+import '../../services/notion/notion_api.dart';
+import '../../services/notion/notion_errors.dart';
+import '../../services/notion/notion_http.dart';
+import '../../theme/tokens.dart';
+import '../tasks/tasks_controller.dart';
+import 'notion_schema.dart';
+
+/// The Schedule database this device is connected to.
+@immutable
+class NotionLink {
+  const NotionLink({
+    required this.sourceId,
+    required this.name,
+    required this.props,
+    this.types = const [],
+    this.notStarted = 'Not started',
+    this.inProgress = 'In progress',
+    this.done = 'Done',
+    this.writeBack = true,
+    this.warning,
+  });
+
+  final String sourceId;
+  final String name;
+  final NotionProps props;
+  final List<NotionOption> types;
+  final String notStarted;
+  final String inProgress;
+  final String done;
+
+  /// Tick to-dos and set Status in Notion (Settings, on by default).
+  final bool writeBack;
+
+  /// The integration sees more than the Schedule (red warning).
+  final String? warning;
+
+  NotionLink copyWith({
+    bool? writeBack,
+    SchemaCheck? schema,
+    String? warning,
+    bool clearWarning = false,
+  }) => NotionLink(
+    sourceId: sourceId,
+    name: name,
+    props: schema?.props ?? props,
+    types: schema?.types ?? types,
+    notStarted: schema?.notStarted ?? notStarted,
+    inProgress: schema?.inProgress ?? inProgress,
+    done: schema?.done ?? done,
+    writeBack: writeBack ?? this.writeBack,
+    warning: clearWarning ? null : warning ?? this.warning,
+  );
+
+  Map<String, Object?> toJson() => {
+    'v': 1,
+    'sourceId': sourceId,
+    'name': name,
+    'props': props.toJson(),
+    'types': [for (final t in types) t.toJson()],
+    'notStarted': notStarted,
+    'inProgress': inProgress,
+    'done': done,
+    'writeBack': writeBack,
+    'warning': warning,
+  };
+
+  static NotionLink? fromJson(Map<String, Object?>? json) {
+    if (json == null || json['v'] != 1) return null;
+    final sourceId = NotionApi.normalizeId(json['sourceId']);
+    final name = json['name'];
+    final props = NotionProps.fromJson(json['props']);
+    if (sourceId == null || name is! String || props == null) return null;
+    final types = json['types'];
+    String text(String key, String fallback) =>
+        json[key] is String ? json[key] as String : fallback;
+    final warning = json['warning'];
+    return NotionLink(
+      sourceId: sourceId,
+      name: name,
+      props: props,
+      types: [
+        if (types is List)
+          for (final t in types) ?NotionOption.fromJson(t),
+      ],
+      notStarted: text('notStarted', 'Not started'),
+      inProgress: text('inProgress', 'In progress'),
+      done: text('done', 'Done'),
+      writeBack: json['writeBack'] != false,
+      warning: warning is String ? warning : null,
+    );
+  }
+}
+
+/// A line of the sync log.
+@immutable
+class NotionLogLine {
+  const NotionLogLine(this.at, this.text, {this.ok = true});
+
+  final DateTime at;
+  final String text;
+  final bool ok;
+
+  Map<String, Object?> toJson() => {
+    'at': at.millisecondsSinceEpoch,
+    'text': text,
+    'ok': ok,
+  };
+
+  static NotionLogLine? fromJson(Object? json) {
+    if (json is! Map || json['at'] is! int || json['text'] is! String) {
+      return null;
+    }
+    return NotionLogLine(
+      DateTime.fromMillisecondsSinceEpoch(json['at'] as int, isUtc: true),
+      json['text'] as String,
+      ok: json['ok'] != false,
+    );
+  }
+}
+
+/// A write waiting to be sent to Notion (kept while offline).
+@immutable
+class NotionOp {
+  const NotionOp(this.kind, this.pageId, {this.blockId});
+
+  /// start: Status → In progress · tick: tick a to-do · done: Status → Done.
+  final String kind;
+  final String pageId;
+  final String? blockId;
+
+  String get key => '$kind:$pageId:${blockId ?? ''}';
+
+  Map<String, Object?> toJson() => {
+    'kind': kind,
+    'pageId': pageId,
+    'blockId': blockId,
+  };
+
+  static NotionOp? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final kind = json['kind'];
+    final pageId = NotionApi.normalizeId(json['pageId']);
+    final blockId = NotionApi.normalizeId(json['blockId']);
+    if (pageId == null || kind is! String) return null;
+    if (!const {'start', 'tick', 'done'}.contains(kind)) return null;
+    if (kind == 'tick' && blockId == null) return null;
+    return NotionOp(kind, pageId, blockId: blockId);
+  }
+}
+
+/// The result of checking a token, before anything is saved.
+@immutable
+class ConnectCheck {
+  const ConnectCheck({
+    this.sources = const [],
+    this.chosen,
+    this.schema,
+    this.access,
+    this.error,
+  });
+
+  final List<NotionSource> sources;
+  final NotionSource? chosen;
+  final SchemaCheck? schema;
+  final AccessReport? access;
+  final NotionException? error;
+
+  /// Several databases and none is called Schedule: the user picks one.
+  bool get mustChoose => error == null && chosen == null && sources.length > 1;
+
+  bool get canConnect => chosen != null && (schema?.ok ?? false);
+}
+
+/// Today's study, from the cached Schedule.
+@immutable
+class TodayPlan {
+  const TodayPlan({
+    required this.day,
+    this.today = const [],
+    this.overdue = const [],
+    this.upcoming = const [],
+    this.goals = const [],
+  });
+
+  final DateTime day;
+  final List<ScheduleEntry> today;
+
+  /// Earlier days not done yet (last week).
+  final List<ScheduleEntry> overdue;
+
+  /// The next day with sessions, when today has none.
+  final List<ScheduleEntry> upcoming;
+  final List<ScheduleEntry> goals;
+
+  bool get isEmpty =>
+      today.isEmpty && overdue.isEmpty && upcoming.isEmpty && goals.isEmpty;
+}
+
+/// Connects this device to the Notion Schedule and keeps it in step
+/// (PLAN 1–2): reads today's sessions, writes back ticks and Status.
+///
+/// Offline first: everything shown comes from the encrypted local copy;
+/// the network is only used to refresh it and to send queued writes.
+class NotionController extends ChangeNotifier
+    with WidgetsBindingObserver
+    implements RunListener {
+  NotionController({
+    required this._kv,
+    required this._tokens,
+    required this.tasks,
+    required this._clock,
+    int Function()? dayStartHour,
+    NotionTransport Function()? transport,
+    this._sleep,
+    this.autoSync = true,
+  }) : _dayStartHour = dayStartHour ?? (() => 0),
+       _transport = transport ?? NotionHttp.new {
+    _load();
+    if (autoSync) {
+      WidgetsBinding.instance.addObserver(this);
+      if (connected) {
+        _startTimer();
+        scheduleMicrotask(() => unawaited(sync()));
+      }
+    }
+  }
+
+  static const linkKey = 'notion.link';
+  static const cacheKey = 'notion.cache';
+  static const outboxKey = 'notion.outbox';
+  static const logKey = 'notion.log';
+  static const progressKey = 'notion.progress';
+  static const tagMapKey = 'notion.tagMap';
+  static const tagLinksKey = 'notion.tagLinks';
+  static const splitsKey = 'notion.splits';
+
+  /// Sync every so often while the app is open, and on opening it when the
+  /// last sync is older than [staleAfter].
+  static const every = Duration(minutes: 15);
+  static const staleAfter = Duration(minutes: 5);
+  static const maxLog = 40;
+
+  final TasksController tasks;
+  final KvStore _kv;
+  final TokenStore _tokens;
+  final Clock _clock;
+  final int Function() _dayStartHour;
+  final NotionTransport Function() _transport;
+  final Future<void> Function(Duration)? _sleep;
+
+  /// Off in tests: no timers, no sync on start.
+  final bool autoSync;
+
+  NotionLink? _link;
+  List<ScheduleEntry> _entries = const [];
+  DateTime? _syncedAt;
+  List<NotionOp> _outbox = [];
+  List<NotionLogLine> _log = [];
+  Map<String, Set<String>> _progress = {};
+  Future<void>? _running;
+  String? _problem;
+  Timer? _timer;
+  bool _disposed = false;
+
+  NotionLink? get link => _link;
+  bool get connected => _link != null;
+  List<ScheduleEntry> get entries => _entries;
+  DateTime? get syncedAt => _syncedAt;
+  bool get syncing => _running != null;
+
+  /// What went wrong last time (null when the last sync worked).
+  String? get problem => _problem;
+  List<NotionLogLine> get log => _log;
+
+  /// Writes not sent yet.
+  int get pending => _outbox.length;
+
+  /// Blocks of [pageId] finished in Pomo (ticked in Notion or not yet).
+  Set<String> doneIn(String pageId) => _progress[pageId] ?? const {};
+
+  bool isDone(ScheduleEntry entry, ScheduleBlock block) =>
+      block.checked || doneIn(entry.pageId).contains(block.key(entry.pageId));
+
+  // Loading and saving ---------------------------------------------------------
+
+  void _load() {
+    _link = NotionLink.fromJson(_kv.getJson(linkKey));
+    final cache = _kv.getJson(cacheKey);
+    final entries = cache?['entries'];
+    _entries = [
+      if (entries is List)
+        for (final e in entries) ?ScheduleEntry.fromJson(e),
+    ];
+    final at = cache?['syncedAt'];
+    _syncedAt = at is int
+        ? DateTime.fromMillisecondsSinceEpoch(at, isUtc: true)
+        : null;
+    final ops = _kv.getJson(outboxKey)?['ops'];
+    _outbox = [
+      if (ops is List)
+        for (final o in ops) ?NotionOp.fromJson(o),
+    ];
+    final lines = _kv.getJson(logKey)?['lines'];
+    _log = [
+      if (lines is List)
+        for (final l in lines) ?NotionLogLine.fromJson(l),
+    ];
+    final progress = _kv.getJson(progressKey);
+    _progress = {
+      if (progress != null)
+        for (final MapEntry(:key, :value) in progress.entries)
+          if (value is List) key: {...value.whereType<String>()},
+    };
+  }
+
+  void _saveOutbox() => _put(outboxKey, {
+    'ops': [for (final o in _outbox) o.toJson()],
+  });
+
+  void _saveProgress() => _put(progressKey, {
+    for (final MapEntry(:key, :value) in _progress.entries) key: value.toList(),
+  });
+
+  void _saveCache() => _put(cacheKey, {
+    'syncedAt': _syncedAt?.millisecondsSinceEpoch,
+    'entries': [for (final e in _entries) e.toJson()],
+  });
+
+  void _addLog(String text, {bool ok = true}) {
+    _log = [NotionLogLine(_clock.now(), text, ok: ok), ..._log];
+    if (_log.length > maxLog) _log = _log.sublist(0, maxLog);
+    _put(logKey, {
+      'lines': [for (final l in _log) l.toJson()],
+    });
+  }
+
+  /// Saves to the encrypted database (not after the app closed it).
+  void _put(String key, Map<String, Object?> json) {
+    if (!_disposed) _kv.setJson(key, json);
+  }
+
+  void _changed() {
+    if (!_disposed) notifyListeners();
+  }
+
+  // Connecting -------------------------------------------------------------------
+
+  /// Internal integration tokens start with ntn_ (older ones: secret_).
+  static bool tokenLooksRight(String token) =>
+      RegExp(r'^(ntn|secret)_[A-Za-z0-9]{20,120}$').hasMatch(token.trim());
+
+  NotionApi _api(String token) => NotionApi(
+    _Guarded(_transport(), () => _disposed),
+    token,
+    sleep: _sleep,
+    now: _clock.now,
+  );
+
+  /// Checks [token]: which databases it sees, whether one is the Schedule
+  /// with the right columns, and whether it sees more than it should.
+  /// Saves nothing.
+  Future<ConnectCheck> check(String token, {String? sourceId}) async {
+    final api = _api(token.trim());
+    try {
+      final rawSources = await api.search('data_source');
+      final sources = [for (final s in rawSources) ?NotionSource.from(s)];
+      NotionSource? chosen;
+      if (sourceId != null) {
+        chosen = sources.where((s) => s.id == sourceId).firstOrNull;
+      } else {
+        chosen =
+            sources
+                .where((s) => ScheduleText.key(s.name) == 'schedule')
+                .firstOrNull ??
+            (sources.length == 1 ? sources.single : null);
+      }
+      if (chosen == null) return ConnectCheck(sources: sources);
+      final schema = SchemaCheck.of(await api.dataSource(chosen.id));
+      final pages = await api.search('page');
+      final access = AccessReport.of(
+        sources: rawSources,
+        pages: pages,
+        chosen: chosen.id,
+      );
+      return ConnectCheck(
+        sources: sources,
+        chosen: chosen,
+        schema: schema,
+        access: access,
+      );
+    } on NotionException catch (e) {
+      return ConnectCheck(error: e);
+    } on _Closed {
+      return const ConnectCheck();
+    } finally {
+      api.close();
+    }
+  }
+
+  /// Saves [token] in this device's secure storage and the checked
+  /// database, then syncs.
+  Future<void> connect(String token, ConnectCheck check) async {
+    final chosen = check.chosen;
+    final schema = check.schema;
+    if (chosen == null || schema == null || !schema.ok) return;
+    await _tokens.write(token.trim());
+    if (_disposed) return;
+    final access = check.access;
+    _link = NotionLink(
+      sourceId: chosen.id,
+      name: chosen.name,
+      props: schema.props!,
+      types: schema.types,
+      notStarted: schema.notStarted,
+      inProgress: schema.inProgress,
+      done: schema.done,
+      writeBack: _link?.writeBack ?? true,
+      warning: access == null || access.clean ? null : access.summary,
+    );
+    _put(linkKey, _link!.toJson());
+    _problem = null;
+    _addLog(
+      'Đã kết nối “${chosen.name}”. ${access?.summary ?? ''}'.trim(),
+      ok: access?.clean ?? true,
+    );
+    if (autoSync) _startTimer();
+    _changed();
+    await sync();
+  }
+
+  /// Forgets the token, the database and everything read from it. What
+  /// was studied stays (it is in the app's own history).
+  Future<void> disconnect() async {
+    await _tokens.delete();
+    _link = null;
+    _entries = const [];
+    _syncedAt = null;
+    _outbox = [];
+    _progress = {};
+    _problem = null;
+    for (final key in [linkKey, cacheKey, outboxKey, progressKey]) {
+      if (!_disposed) _kv.remove(key);
+    }
+    _addLog('Đã ngắt kết nối và xoá token trên máy này.');
+    _timer?.cancel();
+    _timer = null;
+    _changed();
+  }
+
+  void setWriteBack(bool on) {
+    final link = _link;
+    if (link == null || link.writeBack == on) return;
+    _link = link.copyWith(writeBack: on);
+    _put(linkKey, _link!.toJson());
+    if (!on && _outbox.isNotEmpty) {
+      _outbox = [];
+      _saveOutbox();
+      _addLog('Đã tắt ghi ngược: bỏ các thay đổi chưa gửi.');
+    }
+    _changed();
+  }
+
+  // Syncing ----------------------------------------------------------------------
+
+  /// Sends queued writes, then reads the Schedule again. Only one runs at a
+  /// time; asking again while one runs waits for it.
+  Future<void> sync() {
+    if (!connected) return Future.value();
+    return _running ??= _sync().whenComplete(() {
+      _running = null;
+      _changed();
+    });
+  }
+
+  Future<void> _sync() async {
+    _changed();
+    final token = await _tokens.read();
+    final link = _link;
+    if (link == null || _disposed) return;
+    if (token == null || token.isEmpty) {
+      _problem = 'Máy này chưa có token Notion. Hãy kết nối lại.';
+      _changed();
+      return;
+    }
+    final api = _api(token);
+    try {
+      // 1. The columns must still be right, or nothing is read or written.
+      final schema = SchemaCheck.of(await api.dataSource(link.sourceId));
+      if (!schema.ok) {
+        _problem = 'Cấu trúc Schedule đã đổi: ${schema.problems.join(' ')}';
+        _addLog(
+          'Dừng sync, không ghi gì. ${schema.problems.join(' ')}',
+          ok: false,
+        );
+        return;
+      }
+      _link = link.copyWith(schema: schema);
+      _put(linkKey, _link!.toJson());
+
+      // 2. Queued writes.
+      final wrote = await _flush(api, _link!);
+
+      // 3. Today's sessions.
+      final read = await _pull(api, _link!);
+      _problem = null;
+      _addLog([read, ?wrote].join(' '));
+    } on NotionException catch (e) {
+      _problem = e.message;
+      _addLog('Sync lỗi: ${e.message}', ok: false);
+    } on _Closed {
+      // The app closed in the middle: nothing more to do.
+    } finally {
+      api.close();
+    }
+  }
+
+  DateTime get _today => logicalDay(_clock.now().toLocal(), _dayStartHour());
+
+  Future<String> _pull(NotionApi api, NotionLink link) async {
+    final today = _today;
+    final pages = await api.query(
+      link.sourceId,
+      filter: {
+        'or': [
+          {
+            'property': link.props.status,
+            'status': {'does_not_equal': link.done},
+          },
+          {
+            'property': link.props.date,
+            'date': {'equals': ScheduleText.dateKey(today)},
+          },
+        ],
+      },
+      sorts: [
+        {'property': link.props.date, 'direction': 'ascending'},
+      ],
+      properties: link.props.all,
+    );
+    final from = addDays(today, -7), to = addDays(today, 14);
+    final kept = <ScheduleEntry>[];
+    for (final page in pages) {
+      final entry = NotionPages.entry(page, link.props);
+      if (entry == null) continue;
+      final keep = entry.isGoal
+          ? !entry.endDay!.isBefore(today) && !entry.day.isAfter(to)
+          : !entry.day.isBefore(from) && !entry.day.isAfter(to);
+      if (keep) kept.add(entry);
+    }
+
+    // Read the to-dos of the sessions that can be started now.
+    final old = {for (final e in _entries) e.pageId: e};
+    final upcoming = kept
+        .where((e) => !e.isGoal && e.day.isAfter(today))
+        .map((e) => e.day)
+        .fold<DateTime?>(null, (a, b) => a == null || b.isBefore(a) ? b : a);
+    final hasToday = kept.any((e) => !e.isGoal && isSameDay(e.day, today));
+    var read = 0;
+    for (var i = 0; i < kept.length; i++) {
+      final e = kept[i];
+      if (e.isGoal) continue;
+      final wanted =
+          !e.day.isAfter(today) ||
+          (!hasToday && upcoming != null && isSameDay(e.day, upcoming));
+      if (!wanted) continue;
+      final before = old[e.pageId];
+      if (before != null && before.edited == e.edited && e.edited.isNotEmpty) {
+        kept[i] = e.copyWith(blocks: before.blocks);
+        continue;
+      }
+      if (read >= 12) continue;
+      read++;
+      kept[i] = e.copyWith(
+        blocks: NotionPages.todos(await api.children(e.pageId)),
+      );
+    }
+    _entries = kept;
+    _syncedAt = _clock.now().toUtc();
+    _saveCache();
+    final pageIds = {for (final e in kept) e.pageId};
+    _progress.removeWhere((pageId, _) => !pageIds.contains(pageId));
+    _saveProgress();
+    _ensureTags();
+    final sessions = kept.where((e) => !e.isGoal).length;
+    return 'Đã đọc $sessions buổi${read > 0 ? ' ($read trang mới)' : ''}.';
+  }
+
+  /// Sends queued writes in order. Stops at the first one that may work
+  /// later (offline...), keeping it and the rest.
+  Future<String?> _flush(NotionApi api, NotionLink link) async {
+    if (_outbox.isEmpty) return null;
+    if (!link.writeBack) {
+      _outbox = [];
+      _saveOutbox();
+      return null;
+    }
+    var sent = 0;
+    while (_outbox.isNotEmpty) {
+      final op = _outbox.first;
+      try {
+        if (await _send(api, link, op)) sent++;
+      } on NotionException catch (e) {
+        if (e.temporary || e.kind == NotionErrorKind.unauthorized) rethrow;
+        _addLog('Không ghi được (${_what(op)}): ${e.message}', ok: false);
+      } on OutsideSchedule {
+        _addLog(
+          'Bỏ qua (${_what(op)}): trang không thuộc Schedule.',
+          ok: false,
+        );
+      }
+      _outbox.removeAt(0);
+      _saveOutbox();
+    }
+    return sent == 0 ? null : 'Đã ghi $sent thay đổi lên Notion.';
+  }
+
+  String _what(NotionOp op) {
+    final title =
+        _entries.where((e) => e.pageId == op.pageId).firstOrNull?.title ??
+        'một buổi';
+    return switch (op.kind) {
+      'start' => '“$title” → In progress',
+      'tick' => 'tick block của “$title”',
+      _ => '“$title” → Done',
+    };
+  }
+
+  /// One queued write, after checking it is still right to send. Returns
+  /// whether something was written.
+  Future<bool> _send(NotionApi api, NotionLink link, NotionOp op) async {
+    Future<String?> status() async => NotionPages.statusOf(
+      await api.page(op.pageId, properties: [link.props.status]),
+      link.sourceId,
+      link.props.status,
+    );
+    switch (op.kind) {
+      case 'start':
+        final now = await status();
+        if (now != null &&
+            ScheduleText.key(now) != ScheduleText.key(link.notStarted)) {
+          return false;
+        }
+        await api.setStatus(op.pageId, link.props.status, link.inProgress);
+        _addLog('Đã ghi ${_what(op)}.');
+        return true;
+      case 'tick':
+        final block = await api.block(op.blockId!);
+        final parent = block['parent'];
+        final todo = block['to_do'];
+        if (block['type'] != 'to_do' ||
+            todo is! Map ||
+            parent is! Map ||
+            NotionApi.normalizeId(parent['page_id']) != op.pageId) {
+          throw const OutsideSchedule();
+        }
+        await status(); // the page must be a row of the Schedule
+        if (todo['checked'] == true) return false;
+        await api.tick(op.blockId!);
+        _addLog('Đã ${_what(op)}.');
+        return true;
+      default:
+        final now = await status();
+        if (now != null &&
+            ScheduleText.key(now) == ScheduleText.key(link.done)) {
+          return false;
+        }
+        final left = NotionPages.todos(await api.children(op.pageId))
+            .where((b) => !b.checked)
+            .length;
+        if (left > 0) {
+          _addLog(
+            'Chưa đổi Done: “${_what(op)}” còn $left to-do chưa tick.',
+            ok: false,
+          );
+          return false;
+        }
+        await api.setStatus(op.pageId, link.props.status, link.done);
+        _addLog('Đã ghi ${_what(op)}.');
+        return true;
+    }
+  }
+
+  void _queue(NotionOp op) {
+    if (!(_link?.writeBack ?? false)) return;
+    if (_outbox.any((o) => o.key == op.key)) return;
+    _outbox = [..._outbox, op];
+    _saveOutbox();
+  }
+
+  void _flushSoon() {
+    if (!autoSync || _outbox.isEmpty) return;
+    Timer.run(() => unawaited(sync()));
+  }
+
+  // The timer's study sessions ------------------------------------------------
+
+  @override
+  void runStarted(SessionRun run) {
+    for (final pageId in {for (final b in run.blocks) b.pageId}) {
+      _queue(NotionOp('start', pageId));
+    }
+    _flushSoon();
+    _changed();
+  }
+
+  @override
+  void blockDone(SessionRun run, int index) {
+    final block = run.blocks[index];
+    final done = {...doneIn(block.pageId), block.blockKey};
+    _progress[block.pageId] = done;
+    _saveProgress();
+    if (block.blockId != null) {
+      _queue(NotionOp('tick', block.pageId, blockId: block.blockId));
+    }
+    final entry = _entries.where((e) => e.pageId == block.pageId).firstOrNull;
+    if (entry != null &&
+        entry.openBlocks.every((b) => done.contains(b.key(entry.pageId)))) {
+      _queue(NotionOp('done', block.pageId));
+    }
+    _flushSoon();
+    _changed();
+  }
+
+  // Today ------------------------------------------------------------------------
+
+  TodayPlan today() {
+    final day = _today;
+    final sessions = _entries.where((e) => !e.isGoal).toList();
+    final todays = [
+      for (final e in sessions)
+        if (isSameDay(e.day, day)) e,
+    ];
+    final overdue = [
+      for (final e in sessions)
+        if (e.day.isBefore(day) && !_isFinished(e)) e,
+    ];
+    var upcoming = <ScheduleEntry>[];
+    if (todays.isEmpty) {
+      final later = sessions.where((e) => e.day.isAfter(day)).toList();
+      if (later.isNotEmpty) {
+        final first = later
+            .map((e) => e.day)
+            .reduce((a, b) => b.isBefore(a) ? b : a);
+        upcoming = [
+          for (final e in later)
+            if (isSameDay(e.day, first)) e,
+        ];
+      }
+    }
+    return TodayPlan(
+      day: day,
+      today: todays,
+      overdue: overdue,
+      upcoming: upcoming,
+      goals: [
+        for (final e in _entries)
+          if (e.isGoal) e,
+      ],
+    );
+  }
+
+  bool _isFinished(ScheduleEntry e) {
+    final done = _link?.done;
+    if (done != null &&
+        e.status != null &&
+        ScheduleText.key(e.status!) == ScheduleText.key(done)) {
+      return true;
+    }
+    return e.openBlocks.every((b) => isDone(e, b));
+  }
+
+  /// All blocks of [e] done (here or in Notion).
+  bool finished(ScheduleEntry e) => _isFinished(e);
+
+  // Tags and splits ------------------------------------------------------------
+
+  Map<String, String> _stringMap(String key) {
+    final json = _kv.getJson(key);
+    return {
+      if (json != null)
+        for (final MapEntry(:key, :value) in json.entries)
+          if (value is String) key: value,
+    };
+  }
+
+  PomoTask? _active(String? id) =>
+      id != null && tasks.isActive(id) ? tasks.byId(id) : null;
+
+  /// The Task type option block [b] of [e] belongs to, or null.
+  String? optionFor(ScheduleEntry e, ScheduleBlock b) {
+    final names = [
+      for (final t in _link?.types ?? const <NotionOption>[]) t.name,
+    ];
+    return ScheduleText.matchType(b.name, names.isEmpty ? e.types : names) ??
+        (e.types.length == 1 ? e.types.single : null);
+  }
+
+  /// The Pomo task (tag) block [b] runs as; null when the app must ask.
+  PomoTask? tagFor(ScheduleEntry e, ScheduleBlock b) {
+    final remembered = _active(_stringMap(tagMapKey)[ScheduleText.key(b.name)]);
+    if (remembered != null) return remembered;
+    final option = optionFor(e, b);
+    return option == null ? null : _taskForOption(option);
+  }
+
+  /// Remembers the user's answer for blocks called [blockName].
+  void rememberTag(String blockName, PomoTask task) {
+    final map = _stringMap(tagMapKey)..[ScheduleText.key(blockName)] = task.id;
+    _put(tagMapKey, map);
+    _changed();
+  }
+
+  PomoTask? _taskForOption(String option) {
+    final linked = _active(_stringMap(tagLinksKey)[option]);
+    if (linked != null) return linked;
+    final key = ScheduleText.key(option);
+    return tasks.tasks
+        .where((t) => ScheduleText.key(t.name) == key)
+        .firstOrNull;
+  }
+
+  /// Makes sure each Task type used by the cached sessions has a Pomo tag,
+  /// colored like in Notion.
+  void _ensureTags() {
+    final used = <String>{
+      for (final e in _entries) ...e.types,
+      for (final e in _entries)
+        for (final b in e.blocks) ?optionFor(e, b),
+    };
+    final links = _stringMap(tagLinksKey);
+    var changed = false;
+    for (final option in used) {
+      var task = _taskForOption(option);
+      if (task == null) {
+        final name = ScheduleText.plain(option);
+        if (name.isEmpty) continue;
+        final color = _link?.types
+            .where((t) => t.name == option)
+            .firstOrNull
+            ?.color;
+        final k = ScheduleText.key(name);
+        task = tasks.create(
+          PomoTask(
+            id: '',
+            name: name,
+            colorValue: colorFor(color, tasks.tasks),
+            cycles: 1,
+            examMode:
+                k.contains('mock') ||
+                k.contains('exam') ||
+                k.contains('thi thu'),
+          ),
+        );
+      }
+      if (links[option] != task.id) {
+        links[option] = task.id;
+        changed = true;
+      }
+    }
+    if (changed) _put(tagLinksKey, links);
+  }
+
+  /// Pomo's tag color for a Notion color.
+  static int colorFor(String? notionColor, List<PomoTask> existing) {
+    const palette = PomoTokens.tagPalette;
+    final pick = switch (notionColor) {
+      'orange' => palette[0],
+      'yellow' => palette[1],
+      'green' => palette[5],
+      'blue' => palette[11],
+      'purple' => palette[9],
+      'pink' => palette[10],
+      'red' => palette[12],
+      'brown' => palette[7],
+      _ => null,
+    };
+    if (pick != null) return pick.toARGB32();
+    final used = {for (final t in existing) t.colorValue};
+    return palette
+        .firstWhere(
+          (c) => !used.contains(c.toARGB32()),
+          orElse: () => palette.first,
+        )
+        .toARGB32();
+  }
+
+  /// How block [b] can be split, best first. Without a duration: one cycle
+  /// of the tag's usual length (shown with ⚠️).
+  List<SplitOption> splitsFor(ScheduleBlock b, PomoTask tag) {
+    final minutes = b.minutes;
+    if (minutes == null) {
+      return [
+        SplitOption(
+          cycles: 1,
+          focusMinutes: tag.focusMinutes,
+          breakMinutes: tag.shortBreakMinutes,
+          recommended: true,
+        ),
+      ];
+    }
+    return CyclePlanner.suggest(
+      minMinutes: minutes.$1,
+      maxMinutes: minutes.$2,
+      preferred: tag.focusMinutes.clamp(
+        CyclePlanner.minCycle,
+        CyclePlanner.maxCycle,
+      ),
+      shortBreak: tag.shortBreakMinutes,
+      examMode: tag.examMode,
+    );
+  }
+
+  /// The split used unless the user picks another: the one chosen last
+  /// time for blocks with this name, else the recommended one.
+  SplitOption splitFor(ScheduleBlock b, PomoTask tag) {
+    final options = splitsFor(b, tag);
+    final saved = _kv.getJson(splitsKey)?[ScheduleText.key(b.name)];
+    if (saved is Map) {
+      for (final o in options) {
+        if (o.cycles == saved['c'] && o.focusMinutes == saved['f']) return o;
+      }
+    }
+    return options.first;
+  }
+
+  void rememberSplit(ScheduleBlock b, SplitOption option) {
+    final json = _kv.getJson(splitsKey) ?? {};
+    json[ScheduleText.key(b.name)] = {
+      'c': option.cycles,
+      'f': option.focusMinutes,
+    };
+    _put(splitsKey, json);
+  }
+
+  /// The timer's plan for [blocks] of [e]; null when a block has no tag
+  /// yet. [choices]: splits picked on screen, by block key.
+  SessionRun? plan(
+    ScheduleEntry e,
+    List<ScheduleBlock> blocks, {
+    Map<String, SplitOption> choices = const {},
+  }) {
+    final run = <RunBlock>[];
+    for (final b in blocks) {
+      final tag = tagFor(e, b);
+      if (tag == null) return null;
+      final split = choices[b.key(e.pageId)] ?? splitFor(b, tag);
+      run.add(
+        RunBlock(
+          pageId: e.pageId,
+          blockId: b.id,
+          blockKey: b.key(e.pageId),
+          label: b.name,
+          taskId: tag.id,
+          focusMinutes: split.focusMinutes,
+          cycles: split.cycles,
+          breakMinutes: split.breakMinutes,
+          exam: tag.examMode,
+        ),
+      );
+    }
+    return run.isEmpty ? null : SessionRun.fitted(e.title, run);
+  }
+
+  // Timers and lifecycle ---------------------------------------------------------
+
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = Timer.periodic(every, (_) => unawaited(sync()));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !connected) return;
+    final last = _syncedAt;
+    if (last == null ||
+        _clock.now().difference(last) > staleAfter ||
+        _outbox.isNotEmpty) {
+      unawaited(sync());
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    if (autoSync) WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+}
+
+/// The app closed while a request was out.
+class _Closed implements Exception {
+  const _Closed();
+}
+
+/// Stops a sync that is still running when the app closes, so nothing is
+/// written to a closed database.
+class _Guarded implements NotionTransport {
+  _Guarded(this._inner, this._closed);
+
+  final NotionTransport _inner;
+  final bool Function() _closed;
+
+  @override
+  Future<NotionResponse> send(
+    String method,
+    String path, {
+    required String token,
+    Map<String, List<String>>? query,
+    Map<String, Object?>? body,
+  }) async {
+    if (_closed()) throw const _Closed();
+    final response = await _inner.send(
+      method,
+      path,
+      token: token,
+      query: query,
+      body: body,
+    );
+    if (_closed()) throw const _Closed();
+    return response;
+  }
+
+  @override
+  void close() => _inner.close();
+}

@@ -8,6 +8,7 @@ import '../../data/kv_store.dart';
 import '../../data/pomo_database.dart';
 import '../../data/session_repository.dart';
 import '../../domain/focus_session.dart';
+import '../../domain/session_run.dart';
 import '../../domain/task.dart';
 import '../../domain/timer_engine.dart';
 import '../../services/timer_alerts.dart';
@@ -27,12 +28,18 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
     required this._device,
     TimerRules Function()? rules,
     this._engine = const TimerEngine(),
+    this._runListener,
   }) : _rules = rules ?? (() => const TimerRules()) {
     _state = TimerState.fromJson(_kv.getJson(stateKey));
+    _run = SessionRun.fromJson(_kv.getJson(runKey));
+    if (_run != null && _state.totalCycles != _run!.totalCycles) _run = null;
     if (_state.phase == TimerPhase.idle || tasks.byId(_state.taskId) == null) {
-      _state = _engine.select(
-        _state.phase == TimerPhase.idle ? _state : const TimerState(),
-        _taskOrFirst(_state.taskId),
+      if (_state.phase != TimerPhase.idle) _run = null;
+      _state = _normalized(
+        _engine.select(
+          _state.phase == TimerPhase.idle ? _state : const TimerState(),
+          _run == null ? _taskOrFirst(_state.taskId) : _runTask(_state.cycle),
+        ),
       );
     }
     tasks.addListener(_onTasksChanged);
@@ -42,6 +49,9 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   static const stateKey = 'timer.state';
+
+  /// The study session being run block by block (Notion "Hôm nay").
+  static const runKey = 'timer.run';
   static const _askedKey = 'notify.asked';
 
   final TasksController tasks;
@@ -53,8 +63,10 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
   final String _device;
   final TimerEngine _engine;
   final TimerRules Function() _rules;
+  final RunListener? _runListener;
 
   late TimerState _state;
+  SessionRun? _run;
   Timer? _ticker;
   String? _alertKey;
   bool _disposed = false;
@@ -64,8 +76,20 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
 
   TimerState get state => _state;
 
-  /// The task the timer shows or runs.
-  PomoTask get task => _taskOrFirst(_state.taskId);
+  /// The task the timer shows or runs. In a study session: the running
+  /// block's task, with the block's length.
+  PomoTask get task =>
+      _run == null ? _taskOrFirst(_state.taskId) : _runTask(_state.cycle);
+
+  /// The study session being run, if any.
+  SessionRun? get run => _run;
+
+  /// Which block of [run] the timer is on.
+  int get runIndex => _run?.indexAt(_state.cycle) ?? 0;
+
+  /// No pausing now: a mock test (exam mode), on its own or in a session.
+  bool get examMode =>
+      _run == null ? task.examMode : _run!.blockAt(_state.cycle).exam;
 
   Duration get remaining => _state.remaining(_clock.now());
 
@@ -73,7 +97,7 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
   TimerRules get rules => _rules();
 
   /// The running focus may pause now.
-  bool get canPause => _engine.canPause(_state, task, rules);
+  bool get canPause => !examMode && _engine.canPause(_state, task, rules);
 
   /// Pauses left in this focus session.
   int get pausesLeft => (rules.maxPauses - _state.pauses).clamp(0, 99);
@@ -88,8 +112,58 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
 
   // Actions ----------------------------------------------------------------
 
-  void selectTask(PomoTask task) =>
-      _apply(TimerStep(_engine.select(_state, task)));
+  /// Shows [task] (idle only). Leaves a study session.
+  void selectTask(PomoTask task) {
+    if (_state.phase != TimerPhase.idle) return;
+    final leaving = _run != null;
+    _run = null;
+    _apply(
+      TimerStep(_engine.select(leaving ? const TimerState() : _state, task)),
+      force: true,
+    );
+  }
+
+  /// Starts a study session: its blocks run one after another, each with
+  /// its own task and length. Only while idle.
+  bool startRun(SessionRun run) {
+    if (_state.phase != TimerPhase.idle) return false;
+    _run = run;
+    _state = TimerState.idleAt(
+      taskId: run.blocks.first.taskId,
+      cycle: 1,
+      totalCycles: run.totalCycles,
+    );
+    _apply(
+      _engine.start(_state, task, _clock.now(), newSessionId: randomHex()),
+      started: run,
+    );
+    unawaited(_askPermissionOnce());
+    return true;
+  }
+
+  /// Back to the plain task, out of the study session (idle only).
+  void leaveRun() {
+    if (_run == null || _state.phase != TimerPhase.idle) return;
+    final last = _runTask(_state.cycle);
+    _run = null;
+    _apply(
+      TimerStep(_engine.select(const TimerState(), _taskOrFirst(last.id))),
+      force: true,
+    );
+  }
+
+  /// The duration ruler: a new focus length for what Start will run (the
+  /// task, or the session's block).
+  void setFocusMinutes(int minutes) {
+    if (_state.phase != TimerPhase.idle) return;
+    final run = _run;
+    if (run == null) {
+      tasks.save(task.copyWith(focusMinutes: minutes));
+      return;
+    }
+    _run = run.withFocus(run.indexAt(_state.cycle), minutes);
+    _apply(TimerStep(_state), force: true);
+  }
 
   void start() {
     _apply(
@@ -99,7 +173,10 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// An interruption: the countdown stands still for a while.
-  void pause() => _apply(_engine.pause(_state, task, rules, _clock.now()));
+  void pause() {
+    if (examMode) return;
+    _apply(_engine.pause(_state, task, rules, _clock.now()));
+  }
 
   void resume() => _apply(_engine.resume(_state, _clock.now()));
 
@@ -124,12 +201,31 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
   void startRest() => _apply(_engine.startRest(_state, task, _clock.now()));
 
   void skipRest() => _apply(
-    _engine.skipRest(_state, task, _clock.now(), newSessionId: randomHex()),
+    _engine.skipRest(
+      _state,
+      task,
+      _clock.now(),
+      newSessionId: randomHex(),
+      next: _run == null ? null : _runTask(_state.cycle + 1),
+    ),
   );
 
   void stopRest() => _apply(_engine.stopRest(_state));
 
-  void finish() => _apply(_engine.finish(_state));
+  /// Ends the chain here (and the study session with it).
+  void finish() {
+    final step = _engine.finish(_state);
+    if (step.state.phase == TimerPhase.idle && _run != null) {
+      final last = _runTask(_state.cycle);
+      _run = null;
+      _apply(
+        TimerStep(_engine.select(const TimerState(), _taskOrFirst(last.id))),
+        force: true,
+      );
+      return;
+    }
+    _apply(step);
+  }
 
   // Internals --------------------------------------------------------------
 
@@ -138,17 +234,64 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
     return found != null && tasks.isActive(found.id) ? found : tasks.first;
   }
 
-  void _apply(TimerStep step, {bool live = true, bool force = false}) {
+  /// The task of cycle [cycle] of the study session.
+  PomoTask _runTask(int cycle) {
+    final run = _run!;
+    final base = tasks.byId(run.blockAt(cycle).taskId) ?? tasks.first;
+    return run.taskAt(cycle, base);
+  }
+
+  /// In a study session, idle shows the next cycle's block (so Start runs
+  /// it, and the right task is shown).
+  TimerState _normalized(TimerState s) {
+    if (_run == null || s.phase != TimerPhase.idle) return s;
+    final id = _runTask(s.cycle).id;
+    return s.taskId == id ? s : s.copyWith(taskId: id);
+  }
+
+  void _apply(
+    TimerStep step, {
+    bool live = true,
+    bool force = false,
+    SessionRun? started,
+  }) {
     if (_disposed) return;
     if (!force && identical(step.state, _state) && step.events.isEmpty) return;
 
+    final run = _run;
+    // The session is over once its chain is back to the start (the last
+    // block done, or "finish"); a hold-to-stop keeps it.
+    final over =
+        run != null &&
+        step.state.phase == TimerPhase.idle &&
+        step.state.cycle == 1 &&
+        (_state.phase == TimerPhase.focusDone ||
+            _state.phase == TimerPhase.rest);
+    var next = step.state;
+    if (over) {
+      _run = null;
+      next = _engine.select(
+        next,
+        _taskOrFirst(run.blockAt(_state.cycle).taskId),
+      );
+    } else {
+      next = _normalized(next);
+    }
+
     var saved = false;
     _db.transaction(() {
+      if (started != null) _runListener?.runStarted(started);
       for (final event in step.events) {
         switch (event) {
           case FocusRecorded():
             _sessions.add(_sessionFrom(event));
             saved = true;
+            if (run != null && event.result == SessionResult.completed) {
+              final index = run.indexAt(event.cycle);
+              if (event.cycle == run.lastCycleOf(index)) {
+                _runListener?.blockDone(run, index);
+              }
+            }
           case FocusExtended(
             :final sessionId,
             :final newEnd,
@@ -168,10 +311,16 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
             break;
         }
       }
-      _kv.setJson(stateKey, step.state.toJson());
+      _kv.setJson(stateKey, next.toJson());
+      final current = _run;
+      if (current == null) {
+        _kv.remove(runKey);
+      } else {
+        _kv.setJson(runKey, current.toJson());
+      }
     });
 
-    _state = step.state;
+    _state = next;
     if (saved) sessionsVersion.value++;
     if (live && step.events.any((e) => e is SegmentEnded || e is PauseEnded)) {
       _alerts.ring();
@@ -288,7 +437,11 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
     _state,
     _clock.now(),
     auto: rules.autoContinue
-        ? AutoContinue(task: task, newSessionId: randomHex)
+        ? AutoContinue(
+            task: task,
+            newSessionId: randomHex,
+            taskFor: _run == null ? null : _runTask,
+          )
         : null,
   );
 
@@ -316,7 +469,7 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
 
   void _onTasksChanged() {
     if (_state.phase == TimerPhase.idle) {
-      _apply(TimerStep(_engine.select(_state, _taskOrFirst(_state.taskId))));
+      _apply(TimerStep(_engine.select(_state, task)));
     } else {
       notifyListeners();
     }

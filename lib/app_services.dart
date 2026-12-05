@@ -9,11 +9,14 @@ import 'data/kv_store.dart';
 import 'data/pomo_database.dart';
 import 'data/session_repository.dart';
 import 'data/task_repository.dart';
+import 'data/token_store.dart';
 import 'features/blocker/blocker_controller.dart';
+import 'features/notion/notion_controller.dart';
 import 'features/settings/settings_controller.dart';
 import 'features/tasks/tasks_controller.dart';
 import 'features/timer/timer_controller.dart';
 import 'services/app_blocker.dart';
+import 'services/notion/notion_http.dart';
 import 'services/timer_alerts.dart';
 
 /// Everything the screens need, created once the database is open.
@@ -27,6 +30,7 @@ class AppServices {
     required this.tasks,
     required this.timer,
     required this.blocker,
+    required this.notion,
     required this.device,
   });
 
@@ -37,6 +41,9 @@ class AppServices {
     AppBlocker? appBlocker,
     Clock clock = const SystemClock(),
     String? device,
+    TokenStore notionTokens = const SecureTokenStore(),
+    NotionTransport Function()? notionTransport,
+    Future<void> Function(Duration)? notionSleep,
   }) {
     final taskRepo = TaskRepository(db, clock)..seedIfEmpty();
     final tasks = TasksController(taskRepo);
@@ -44,6 +51,15 @@ class AppServices {
     final kv = KvStore(db);
     final settings = SettingsController(kv);
     device ??= Platform.operatingSystem;
+    final notion = NotionController(
+      kv: kv,
+      tokens: notionTokens,
+      tasks: tasks,
+      clock: clock,
+      dayStartHour: () => settings.value.dayStartHour,
+      transport: notionTransport,
+      sleep: notionSleep,
+    );
     final timer = TimerController(
       db: db,
       tasks: tasks,
@@ -53,6 +69,7 @@ class AppServices {
       clock: clock,
       device: device,
       rules: () => settings.value.timerRules,
+      runListener: notion,
     );
     settings.addListener(timer.rulesChanged);
     final blocker = BlockerController(
@@ -71,6 +88,7 @@ class AppServices {
       tasks: tasks,
       timer: timer,
       blocker: blocker,
+      notion: notion,
       device: device,
     );
   }
@@ -85,6 +103,9 @@ class AppServices {
 
   /// Blocks distracting apps during a focus (Samsung, Windows).
   final BlockerController blocker;
+
+  /// The Notion Schedule (Phase 3): today's sessions, write-back.
+  final NotionController notion;
 
   /// android / ios / windows: stored with each session.
   final String device;
@@ -109,6 +130,7 @@ class AppServices {
     _disposed = true;
     blocker.dispose();
     timer.dispose();
+    notion.dispose();
     tasks.dispose();
     settings.dispose();
     db.close();

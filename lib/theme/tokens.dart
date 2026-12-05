@@ -82,5 +82,8 @@ abstract final class PomoTokens {
     Color(0xFFC846D6), // magenta
     Color(0xFF6B5BE0), // indigo
     Color(0xFFF06C9B), // pink
+    // v0.6.0: so Notion's blue and red tags have a match.
+    Color(0xFF4C8FDB), // blue
+    Color(0xFFE5534B), // red
   ];
 }

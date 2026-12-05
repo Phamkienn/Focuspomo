@@ -379,10 +379,21 @@ class TimerStep {
 
 /// What auto-continue needs to start the next segment by itself.
 class AutoContinue {
-  const AutoContinue({required this.task, required this.newSessionId});
+  const AutoContinue({
+    required this.task,
+    required this.newSessionId,
+    this.taskFor,
+  });
 
   final PomoTask task;
   final String Function() newSessionId;
+
+  /// The task for each cycle, when cycles differ (a study session whose
+  /// blocks have their own task and length). Without it, [task] runs every
+  /// cycle.
+  final PomoTask Function(int cycle)? taskFor;
+
+  PomoTask at(int cycle) => taskFor?.call(cycle) ?? task;
 }
 
 /// The timer rules, as pure functions: (state, action, time) -> new state + events.
@@ -588,13 +599,19 @@ class TimerEngine {
       if (auto == null) return TimerStep(done, events);
       // Straight into the break; with no break, into the next cycle. The
       // last cycle with nothing after it stays on "Good job".
-      final kind = restAfter(done, auto.task);
+      final task = auto.at(done.cycle);
+      final kind = restAfter(done, task);
       if (kind != null) {
-        return TimerStep(startRest(done, auto.task, end).state, events);
+        return TimerStep(startRest(done, task, end).state, events);
       }
       if (done.isLastCycle) return TimerStep(done, events);
       return TimerStep(
-        _focus(auto.task, done.cycle + 1, end, auto.newSessionId()),
+        _focus(
+          auto.at(done.cycle + 1),
+          done.cycle + 1,
+          end,
+          auto.newSessionId(),
+        ),
         events,
       );
     }
@@ -603,7 +620,7 @@ class TimerEngine {
     const ended = [SegmentEnded(TimerPhase.rest)];
     if (auto != null && !s.isLastCycle) {
       return TimerStep(
-        _focus(auto.task, s.cycle + 1, end, auto.newSessionId()),
+        _focus(auto.at(s.cycle + 1), s.cycle + 1, end, auto.newSessionId()),
         ended,
       );
     }
@@ -661,15 +678,17 @@ class TimerEngine {
   }
 
   /// Skip the break: start the next cycle now (or finish after the last one).
+  /// [next]: the next cycle's task when it differs from [task].
   TimerStep skipRest(
     TimerState s,
     PomoTask task,
     DateTime now, {
     required String newSessionId,
+    PomoTask? next,
   }) {
     if (s.phase != TimerPhase.focusDone) return TimerStep(s);
     if (s.isLastCycle) return finish(s);
-    return TimerStep(_focus(task, s.cycle + 1, now, newSessionId));
+    return TimerStep(_focus(next ?? task, s.cycle + 1, now, newSessionId));
   }
 
   /// End the run here, back to cycle 1.

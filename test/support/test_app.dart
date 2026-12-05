@@ -6,9 +6,12 @@ import 'package:pomo/app_services.dart';
 import 'package:pomo/core/clock.dart';
 import 'package:pomo/data/key_store.dart';
 import 'package:pomo/data/pomo_database.dart';
+import 'package:pomo/data/token_store.dart';
 import 'package:pomo/domain/block_list.dart';
 import 'package:pomo/services/app_blocker.dart';
 import 'package:pomo/services/timer_alerts.dart';
+
+import 'fake_notion.dart';
 
 /// Records what the app asked the notification layer to do.
 class FakeAlerts implements TimerAlerts {
@@ -111,6 +114,10 @@ class TestDevice {
   final Directory dir;
   final keys = MemoryKeyStore();
   final alerts = FakeAlerts();
+
+  /// This device's Notion token, and the Notion it talks to.
+  final notionTokens = MemoryTokenStore();
+  final notion = FakeNotion();
   final FakeAppBlocker blocker;
 
   /// Opens the app's services like a fresh start of the app would.
@@ -122,6 +129,9 @@ class TestDevice {
       appBlocker: blocker,
       clock: clock,
       device: 'test',
+      notionTokens: notionTokens,
+      notionTransport: () => notion,
+      notionSleep: (_) async {},
     );
   }
 }
