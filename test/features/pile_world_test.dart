@@ -169,6 +169,27 @@ void main() {
     }
   });
 
+  test('upside down, the pile falls to the top and stays in', () {
+    final world = pileOf(20)..settle();
+    world.gravityDirection = const Offset(0, -1);
+    world.settle(maxSeconds: 10);
+    for (final b in world.bodies) {
+      expect(b.y, greaterThanOrEqualTo(b.radius - 1.5));
+      expect(b.y, lessThan(size.height / 2), reason: 'piled at the top');
+    }
+  });
+
+  test('a tomato dropped in from below comes in and stays', () {
+    final world = PileWorld(size: const Size(200, 300))
+      ..gravityDirection = const Offset(0, -1);
+    world.add(PileBody(id: 'a', radius: 20, x: 100, y: 330));
+    final a = world.bodies.single;
+    expect(a.entering, PileEdge.bottom);
+    world.settle(maxSeconds: 5);
+    expect(a.inside, isTrue);
+    expect(a.y, closeTo(20, 1.5));
+  });
+
   test('the same start gives the same pile', () {
     final a = pileOf(25, seed: 7)..settle();
     final b = pileOf(25, seed: 7)..settle();

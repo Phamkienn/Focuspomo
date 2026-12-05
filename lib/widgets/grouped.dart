@@ -72,6 +72,7 @@ class GroupRow extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.icon,
+    this.leading,
     this.trailing,
     this.onTap,
   });
@@ -79,6 +80,9 @@ class GroupRow extends StatelessWidget {
   final String title;
   final String? subtitle;
   final IconData? icon;
+
+  /// In place of [icon].
+  final Widget? leading;
   final Widget? trailing;
   final VoidCallback? onTap;
 
@@ -94,7 +98,10 @@ class GroupRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
           child: Row(
             children: [
-              if (icon != null) ...[
+              if (leading != null) ...[
+                leading!,
+                const SizedBox(width: 14),
+              ] else if (icon != null) ...[
                 Icon(icon, size: 22, color: c.textSecondary),
                 const SizedBox(width: 14),
               ],

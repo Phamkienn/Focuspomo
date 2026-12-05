@@ -7,13 +7,13 @@ import '../../theme/pomo_theme.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/pill_segments.dart';
 import '../../widgets/round_icon_button.dart';
+import 'session_group_sheet.dart';
 import 'session_sheet.dart';
 import 'timeline.dart';
 
 /// How many days the calendar shows side by side.
 enum CalendarSpan {
   day(1, 'Ngày'),
-  threeDays(3, '3 ngày'),
   week(7, 'Tuần');
 
   const CalendarSpan(this.days, this.label);
@@ -24,8 +24,9 @@ enum CalendarSpan {
 
 /// The focus sessions on a timeline (to the right of the timer).
 ///
-/// One day on phones, the whole week on tablets and Windows. Tap a session
-/// to change or delete it; "+" adds one done without the timer.
+/// One day on phones, the whole week on tablets and Windows. Back-to-back
+/// sessions of a task make one block. Tap a block to change or delete its
+/// sessions; "+" adds one done without the timer.
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key, required this.onBack});
 
@@ -75,7 +76,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final week = [for (var i = 0; i < 7; i++) addDays(weekStart, i)];
     final days = switch (span) {
       CalendarSpan.day => [day],
-      CalendarSpan.threeDays => [addDays(day, -2), addDays(day, -1), day],
       CalendarSpan.week => week,
     };
     // From the day before: a session that crossed midnight shows too.
@@ -133,7 +133,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   days: days,
                   sessions: sessions,
                   now: () => services.clock.now().toLocal(),
-                  onTapSession: (s) => showSessionSheet(context, session: s),
+                  onTapGroup: (g) => g.isSingle
+                      ? showSessionSheet(context, session: g.first)
+                      : showSessionGroupSheet(context, g),
                 ),
               ),
               if (empty)
@@ -216,6 +218,8 @@ class _Header extends StatelessWidget {
               ),
             ),
           ),
+          // Keeps the year clear of the span control.
+          const SizedBox(width: 12),
           if (wide)
             PillSegments<CalendarSpan>(
               segments: {for (final s in CalendarSpan.values) s: s.label},
@@ -237,7 +241,7 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// "Ngày ⌄" on phones: a small menu instead of three segments.
+/// "Ngày ⌄" on phones: a small menu instead of segments.
 class _SpanMenu extends StatelessWidget {
   const _SpanMenu({required this.span, required this.onChanged});
 

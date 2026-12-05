@@ -46,8 +46,9 @@ class PileTomato {
 /// The week's tomatoes, piled up at the bottom of the screen.
 ///
 /// Every tomato is a small physics body: new ones drop in from the top
-/// (with a light haptic tick when they land), the pile rolls when the
-/// device tilts, and a finger pokes it about. While [active] is false (the
+/// (with a light haptic tick when they land), the pile rolls the way the
+/// device tilts (all the way to the top of the screen when it is held
+/// upside down), and a finger pokes it about. While [active] is false (the
 /// pile is hidden) nothing runs and new tomatoes wait; they drop in after
 /// [dropDelay] once the pile shows again.
 class TomatoPile extends StatefulWidget {
@@ -150,6 +151,7 @@ class TomatoPileState extends State<TomatoPile>
   double _nextDrop = 0;
 
   StreamSubscription<(double, double, double)>? _tiltReadings;
+  int _readings = 0;
   bool _foreground = true;
   bool _tickersEnabled = true;
   Offset? _lastPoke;
@@ -203,6 +205,7 @@ class TomatoPileState extends State<TomatoPile>
     final listen = widget.active && _foreground && _tickersEnabled;
     if (listen && _tiltReadings == null) {
       _tiltReadings = widget.tilt.readings().listen(_onTilt);
+      unawaited(_readRotation());
     } else if (!listen) {
       _stopTilt();
     }
@@ -213,9 +216,22 @@ class TomatoPileState extends State<TomatoPile>
     _tiltReadings = null;
   }
 
+  /// The screen may turn (or not) as the device does: ask again now and
+  /// then, and whenever the window changes.
+  Future<void> _readRotation() async {
+    final rotation = await widget.tilt.screenRotation();
+    if (mounted) _gravity.rotation = rotation;
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (_tiltReadings != null) unawaited(_readRotation());
+  }
+
   void _onTilt((double, double, double) reading) {
     final world = _world;
     if (world == null || !mounted) return;
+    if (++_readings % 25 == 0) unawaited(_readRotation());
     world.gravityDirection = _gravity.update(
       reading,
       landscape: _size.width > _size.height,
@@ -353,13 +369,20 @@ class TomatoPileState extends State<TomatoPile>
     _nextDrop = _now + _dropGapSeconds;
     if (t == null) return;
     final r = _radiusFor(t, _size);
-    final room = math.max(0.0, _size.width - 2 * r);
+    // In from the side gravity pulls away from (the top, held upright).
+    final g = world.gravityDirection;
+    final w = _size.width, h = _size.height;
+    double along(double length) =>
+        r + _random.nextDouble() * math.max(0.0, length - 2 * r);
+    final (x, y) = g.dy.abs() >= g.dx.abs()
+        ? (along(w), g.dy >= 0 ? -r - 4 : h + r + 4)
+        : (g.dx >= 0 ? -r - 4 : w + r + 4, along(h));
     world.add(
       PileBody(
         id: t.id,
         radius: r,
-        x: r + _random.nextDouble() * room,
-        y: -r - 4,
+        x: x,
+        y: y,
         sad: t.sad,
         angle: _random.nextDouble() * 2 * math.pi,
         spin: (_random.nextDouble() - 0.5) * 3,

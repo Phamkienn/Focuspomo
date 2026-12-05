@@ -49,6 +49,9 @@ class _HomeShellState extends State<HomeShell>
   TimerController? _timer;
   int _page = timerPage;
   bool _canSwipe = true;
+
+  /// The duration ruler is open on the timer: drags belong to it.
+  bool _adjusting = false;
   bool _timerVisible = true;
   double _height = 1;
 
@@ -59,7 +62,7 @@ class _HomeShellState extends State<HomeShell>
     if (identical(timer, _timer)) return;
     _timer?.removeListener(_onTimer);
     _timer = timer..addListener(_onTimer);
-    _canSwipe = _swipeAllowed(timer.state.phase);
+    _canSwipe = _swipeAllowed(timer.state.phase) && !_adjusting;
   }
 
   @override
@@ -74,7 +77,7 @@ class _HomeShellState extends State<HomeShell>
       phase == TimerPhase.idle || phase == TimerPhase.rest;
 
   void _onTimer() {
-    final can = _swipeAllowed(_timer!.state.phase);
+    final can = _swipeAllowed(_timer!.state.phase) && !_adjusting;
     if (can == _canSwipe) return;
     setState(() => _canSwipe = can);
     // A cycle started from elsewhere: bring the timer back.
@@ -160,6 +163,11 @@ class _HomeShellState extends State<HomeShell>
                       onSettings: () => _goTo(settingsPage),
                       onSummary: _openSummary,
                       onCalendar: () => _goTo(calendarPage),
+                      onAdjusting: (adjusting) => setState(() {
+                        _adjusting = adjusting;
+                        _canSwipe =
+                            _swipeAllowed(_timer!.state.phase) && !adjusting;
+                      }),
                     ),
                   ),
                 ),

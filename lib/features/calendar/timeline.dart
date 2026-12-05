@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ClipOp;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -20,7 +21,7 @@ class Timeline extends StatefulWidget {
     required this.days,
     required this.sessions,
     required this.now,
-    required this.onTapSession,
+    required this.onTapGroup,
     this.hourHeight = 72,
   });
 
@@ -30,7 +31,9 @@ class Timeline extends StatefulWidget {
 
   /// The current time (local), read again every minute.
   final DateTime Function() now;
-  final ValueChanged<FocusSession> onTapSession;
+
+  /// A block was tapped: one session, or a run of them.
+  final ValueChanged<SessionGroup> onTapGroup;
   final double hourHeight;
 
   /// Room for the hour labels.
@@ -85,6 +88,25 @@ class _TimelineState extends State<Timeline>
 
   double get _perMinute => widget.hourHeight / 60;
 
+  /// Each session of [p] as a slice of its block on [day].
+  static List<BlockSegment> _segments(PlacedGroup p, DateTime day) {
+    final span = p.bottom - p.top;
+    double at(DateTime t) => span <= 0
+        ? 0
+        : ((t.toLocal().difference(day).inSeconds / 60 - p.top) / span).clamp(
+            0.0,
+            1.0,
+          );
+    return [
+      for (final s in p.group.sessions)
+        (
+          from: span <= 0 ? 0.0 : at(s.start),
+          to: span <= 0 ? 1.0 : at(s.end),
+          stopped: s.result == SessionResult.stopped,
+        ),
+    ];
+  }
+
   /// Where to open: the hour of the first session in view, else two hours
   /// before now (today), else 8:00.
   double _openingOffset(DateTime now, double viewport) {
@@ -128,11 +150,12 @@ class _TimelineState extends State<Timeline>
         final dayHeight = 24 * widget.hourHeight;
         final minMinutes = Timeline.minBlockHeight / _perMinute;
 
+        final groups = groupSessions(widget.sessions);
         final blocks = <Positioned>[];
         for (var i = 0; i < columns; i++) {
           final day = widget.days[i];
           final placed = layoutDay(
-            widget.sessions,
+            groups,
             day,
             addDays(day, 1),
             minMinutes: minMinutes,
@@ -149,7 +172,7 @@ class _TimelineState extends State<Timeline>
             );
             blocks.add(
               Positioned(
-                key: ValueKey('${p.session.id}@$i'),
+                key: ValueKey('${p.group.id}@$i'),
                 left: Timeline.gutter + i * columnWidth + p.lane * laneWidth,
                 top: top,
                 width: laneWidth,
@@ -157,8 +180,9 @@ class _TimelineState extends State<Timeline>
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(2, 1, 2, 1),
                   child: SessionBlock(
-                    session: p.session,
-                    onTap: () => widget.onTapSession(p.session),
+                    group: p.group,
+                    segments: _segments(p, day),
+                    onTap: () => widget.onTapGroup(p.group),
                   ),
                 ),
               ),
@@ -285,114 +309,206 @@ class _NowLine extends StatelessWidget {
   }
 }
 
-/// One session in the calendar: its task's color, name and length.
-class SessionBlock extends StatelessWidget {
-  const SessionBlock({super.key, required this.session, required this.onTap});
+/// Where one session sits in its block, as fractions of the block's height.
+typedef BlockSegment = ({double from, double to, bool stopped});
 
-  final FocusSession session;
+/// A session, or a run of one task's sessions, in the calendar: one block
+/// in the task's color with its name, focus time and how many sessions.
+///
+/// In a run, the sessions are solid and the breaks between them a lighter
+/// shade of the same color. A session stopped early is pale with an outline.
+class SessionBlock extends StatelessWidget {
+  const SessionBlock({
+    super.key,
+    required this.group,
+    required this.segments,
+    required this.onTap,
+  });
+
+  final SessionGroup group;
+  final List<BlockSegment> segments;
   final VoidCallback onTap;
+
+  static String semanticsLabel(SessionGroup g) {
+    final range =
+        '${hourMinute(g.start.toLocal())} đến ${hourMinute(g.end.toLocal())}';
+    if (g.isSingle) {
+      final s = g.first;
+      return '${s.taskName}, $range, ${durationLong(s.focusedSeconds)}'
+          '${s.result == SessionResult.stopped ? ', dừng sớm' : ''}';
+    }
+    return '${g.taskName}, $range, ${g.sessions.length} phiên, '
+        'tập trung ${durationLong(g.focusedSeconds)}'
+        '${g.stopped > 0 ? ', ${g.stopped} phiên dừng sớm' : ''}';
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.pomo;
-    final s = session;
-    final stopped = s.result == SessionResult.stopped;
+    final g = group;
     // A touch deeper than the tag color, so white text reads well.
-    final fill = Color.lerp(Color(s.taskColor), const Color(0xFF000000), 0.1)!;
-    final ink = stopped
+    final fill = Color.lerp(Color(g.taskColor), const Color(0xFF000000), 0.1)!;
+    final paleTop = segments.isEmpty || segments.first.stopped;
+    final ink = paleTop
         ? c.textPrimary
         : fill.computeLuminance() > 0.36
         ? PomoTokens.textFace
         : const Color(0xFFFFFFFF);
-    final start = s.start.toLocal(), end = s.end.toLocal();
-    final label =
-        '${s.taskName}, ${hourMinute(start)} đến ${hourMinute(end)}, '
-        '${durationLong(s.focusedSeconds)}${stopped ? ', dừng sớm' : ''}';
     return Semantics(
       button: true,
-      label: label,
+      label: semanticsLabel(g),
       excludeSemantics: true,
-      child: Material(
-        color: stopped ? fill.withValues(alpha: 0.24) : fill,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: stopped
-              ? BorderSide(color: fill.withValues(alpha: 0.9), width: 1.5)
-              : BorderSide.none,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: LayoutBuilder(
-            builder: (context, box) {
-              final narrow = box.maxWidth < 64;
-              final title = TextStyle(
-                fontSize: narrow ? 11 : 13,
-                fontWeight: FontWeight.w900,
-                color: ink,
-                height: 1.15,
-              );
-              final detail = TextStyle(
-                fontSize: narrow ? 10.5 : 12,
-                fontWeight: FontWeight.w800,
-                color: ink.withValues(alpha: 0.72),
-                height: 1.15,
-              );
-              final length = durationShort(s.focusedSeconds);
-              final oneLine = box.maxHeight < 38;
-              return Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: narrow ? 4 : 8,
-                  vertical: oneLine ? 2 : 5,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            CustomPaint(
+              painter: _BlockPainter(
+                segments: segments,
+                fill: fill,
+                run: !g.isSingle,
+              ),
+            ),
+            Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: onTap,
+                child: LayoutBuilder(
+                  builder: (context, box) => _label(box, ink),
                 ),
-                child: oneLine
-                    ? Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(text: s.taskName, style: title),
-                              if (!narrow)
-                                TextSpan(text: '  $length', style: detail),
-                            ],
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.clip,
-                          softWrap: false,
-                        ),
-                      )
-                    // What does not fit is cut off at the block's edge.
-                    : ClipRect(
-                        child: OverflowBox(
-                          alignment: Alignment.topLeft,
-                          maxHeight: double.infinity,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                s.taskName,
-                                style: title,
-                                maxLines: narrow ? 2 : 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                length,
-                                style: detail,
-                                maxLines: 1,
-                                overflow: TextOverflow.clip,
-                                softWrap: false,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-              );
-            },
-          ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
+
+  Widget _label(BoxConstraints box, Color ink) {
+    final g = group;
+    final narrow = box.maxWidth < 64;
+    final title = TextStyle(
+      fontSize: narrow ? 11 : 13,
+      fontWeight: FontWeight.w900,
+      color: ink,
+      height: 1.15,
+    );
+    final detail = TextStyle(
+      fontSize: narrow ? 10.5 : 12,
+      fontWeight: FontWeight.w800,
+      color: ink.withValues(alpha: 0.72),
+      height: 1.15,
+    );
+    final length = durationShort(g.focusedSeconds);
+    final count = g.isSingle ? null : '${g.sessions.length} phiên';
+    final oneLine = box.maxHeight < 38;
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: narrow ? 4 : 8,
+        vertical: oneLine ? 2 : 5,
+      ),
+      child: oneLine
+          ? Align(
+              alignment: Alignment.centerLeft,
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: g.taskName, style: title),
+                    if (!narrow) TextSpan(text: '  $length', style: detail),
+                  ],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.clip,
+                softWrap: false,
+              ),
+            )
+          // What does not fit is cut off at the block's edge.
+          : ClipRect(
+              child: OverflowBox(
+                alignment: Alignment.topLeft,
+                maxHeight: double.infinity,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      g.taskName,
+                      style: title,
+                      maxLines: narrow ? 2 : 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    for (final line in [
+                      if (narrow || count == null) length,
+                      if (narrow && count != null) count,
+                      if (!narrow && count != null) '$length · $count',
+                    ])
+                      Text(
+                        line,
+                        style: detail,
+                        maxLines: 1,
+                        overflow: TextOverflow.clip,
+                        softWrap: false,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+class _BlockPainter extends CustomPainter {
+  _BlockPainter({
+    required this.segments,
+    required this.fill,
+    required this.run,
+  });
+
+  final List<BlockSegment> segments;
+  final Color fill;
+
+  /// Several sessions: the breaks between them are tinted too.
+  final bool run;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    Rect slice(BlockSegment s) =>
+        Rect.fromLTRB(0, s.from * size.height, size.width, s.to * size.height);
+    if (run) {
+      // The breaks: everything the sessions leave free.
+      canvas.save();
+      for (final s in segments) {
+        canvas.clipRect(slice(s), clipOp: ClipOp.difference);
+      }
+      canvas
+        ..drawRect(
+          Offset.zero & size,
+          Paint()..color = fill.withValues(alpha: 0.42),
+        )
+        ..restore();
+    }
+    for (final s in segments) {
+      final rect = slice(s);
+      if (!s.stopped) {
+        canvas.drawRect(rect, Paint()..color = fill);
+        continue;
+      }
+      // Stopped early: pale, with an outline.
+      canvas
+        ..drawRect(rect, Paint()..color = fill.withValues(alpha: 0.24))
+        ..drawRRect(
+          RRect.fromRectAndRadius(rect.deflate(0.75), const Radius.circular(9)),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5
+            ..color = fill.withValues(alpha: 0.9),
+        );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BlockPainter old) =>
+      old.fill != fill || old.run != run || old.segments != segments;
 }
 
 class _GridPainter extends CustomPainter {

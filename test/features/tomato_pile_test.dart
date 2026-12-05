@@ -12,11 +12,17 @@ class FakeTilt implements TiltSource {
   final controller = StreamController<(double, double, double)>.broadcast();
   int listeners = 0;
 
+  /// The screen stays upright, like a phone that does not turn upside down.
+  int? rotation = 0;
+
   @override
   Stream<(double, double, double)> readings() {
     listeners++;
     return controller.stream;
   }
+
+  @override
+  Future<int?> screenRotation() async => rotation;
 }
 
 List<PileTomato> tomatoes(int count, {int from = 0, bool sad = false}) => [
@@ -65,8 +71,40 @@ void main() {
       expect(d.distance, closeTo(1, 1e-9));
     });
 
-    test('landscape either way round still pulls down the screen', () {
-      // Left edge down, then right edge down (the UI turns with the device).
+    test('a screen turned with the device still pulls down the screen', () {
+      // Turned a quarter left (right edge up), a quarter right, and upside
+      // down, with the picture turned each time.
+      expect(
+        (TiltGravity()..rotation = 1).direction(1, 0, landscape: true),
+        const Offset(0, 1),
+      );
+      expect(
+        (TiltGravity()..rotation = 3).direction(-1, 0, landscape: true),
+        const Offset(0, 1),
+      );
+      expect(
+        (TiltGravity()..rotation = 2).direction(0, -1, landscape: false),
+        const Offset(0, 1),
+      );
+    });
+
+    test('a phone held upside down pours the pile to the top', () {
+      // The screen did not turn: down in the world is up on the screen.
+      final d = (TiltGravity()..rotation = 0).direction(
+        0,
+        -1,
+        landscape: false,
+      );
+      expect(d, const Offset(0, -1));
+    });
+
+    test('on its side, the pile rolls to that side of the screen', () {
+      // Portrait screen, device turned a quarter left: its left edge is down.
+      final d = (TiltGravity()..rotation = 0).direction(1, 0, landscape: false);
+      expect(d, const Offset(-1, 0));
+    });
+
+    test('unknown rotation: landscape either way round pulls down', () {
       expect(
         TiltGravity().direction(1, 0, landscape: true).dy,
         closeTo(1, 1e-9),
@@ -77,25 +115,13 @@ void main() {
       );
     });
 
-    test('an iPad upside down pulls down the screen', () {
-      expect(
-        TiltGravity().direction(0, -1, landscape: false).dy,
-        closeTo(1, 1e-9),
-      );
-    });
-
-    test('a small shake does not flip the screen turn', () {
-      final gravity = TiltGravity();
-      gravity.direction(0, 1, landscape: false);
-      // Nearly flat and a little "upside down": stays on the same turn.
-      final d = gravity.direction(0, -0.3, landscape: false);
-      expect(d.dy, greaterThan(0), reason: 'never falls up');
-    });
-
-    test('tomatoes never fall up or climb a wall', () {
-      final side = TiltGravity.gravityFrom(const Offset(1, 0));
-      expect(side.dy, closeTo(0.2, 1e-9));
-      expect(side.dx, greaterThan(0.9));
+    test('lying almost flat does not flicker', () {
+      final gravity = TiltGravity()..rotation = 0;
+      expect(gravity.direction(0, 0.05, landscape: false), const Offset(0, 1));
+      // A little tilt up the screen is still "flat"…
+      expect(gravity.direction(0, -0.2, landscape: false), const Offset(0, 1));
+      // …until the device is clearly tilted.
+      expect(gravity.direction(0, -0.3, landscape: false), const Offset(0, -1));
     });
 
     test('readings are smoothed', () {
@@ -288,6 +314,29 @@ void main() {
 
       await tester.pumpWidget(pile(tomatoes(6), active: false, tilt: tilt));
       expect(tilt.controller.hasListener, isFalse);
+    });
+
+    testWidgets('held upside down, the pile pours to the top', (tester) async {
+      final tilt = FakeTilt(); // the screen does not turn
+      addTearDown(tilt.controller.close);
+      final state = await show(tester, tomatoes(8), tilt: tilt);
+      for (var i = 0; i < 40; i++) {
+        tilt.controller.add((0.0, -9.6, 1.0));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await frames(tester, 3000);
+      final world = state.world!;
+      expect(world.gravityDirection, const Offset(0, -1));
+      for (final b in world.bodies) {
+        expect(b.y, lessThan(world.size.height / 2));
+      }
+
+      // A new tomato comes in from the bottom edge and falls up.
+      await tester.pumpWidget(pile(tomatoes(9), tilt: tilt));
+      await frames(tester, 2500);
+      final added = world.bodies.firstWhere((b) => b.id == 't8');
+      expect(added.inside, isTrue);
+      expect(added.y, lessThan(world.size.height / 2));
     });
   });
 }

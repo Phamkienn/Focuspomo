@@ -229,6 +229,13 @@ void main() {
     );
     await shoot('phone-pile');
 
+    // Tap the digits: the duration ruler.
+    await tester.tap(find.text('25:00'));
+    await frames(tester, 700);
+    await shoot('phone-ruler');
+    await tester.tap(find.text('Xong'));
+    await frames(tester, 700);
+
     await tester.tap(find.byTooltip('Thống kê'));
     await frames(tester, 1600);
     await shoot('phone-summary');
@@ -238,6 +245,12 @@ void main() {
     await tester.tap(find.byTooltip('Lịch'));
     await frames(tester, 1200);
     await shoot('phone-calendar');
+    // Three back-to-back sessions: one block, then its list.
+    await tester.tap(find.bySemanticsLabel(RegExp('^Học tập, 08:30')));
+    await frames(tester, 800);
+    await shoot('phone-session-group');
+    await tester.tapAt(const Offset(192, 60));
+    await frames(tester, 800);
     await tester.tap(find.bySemanticsLabel(RegExp('^Tiếng Anh, 11:00')));
     await frames(tester, 800);
     await shoot('phone-session-edit');

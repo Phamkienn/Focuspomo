@@ -11,6 +11,15 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         PomoNotifier.ensureChannels(this)
+        // How the screen is turned, for the tomato pile's gravity.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pomo/screen")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "rotation") {
+                    result.success(screenRotation())
+                } else {
+                    result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "pomo/notify")
             .setMethodCallHandler { call, result ->
                 try {
@@ -45,6 +54,17 @@ class MainActivity : FlutterActivity() {
                     result.error("notify_failed", e.message, null)
                 }
             }
+    }
+
+    /** Surface.ROTATION_0 … ROTATION_270 as 0 … 3. */
+    private fun screenRotation(): Int {
+        val display = if (Build.VERSION.SDK_INT >= 30) {
+            display
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay
+        }
+        return display?.rotation ?: 0
     }
 
     /** Android 13+ asks the user once; older versions allow by default. */

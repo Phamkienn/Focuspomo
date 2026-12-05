@@ -15,6 +15,7 @@ import '../settings/settings_controller.dart';
 import '../tasks/task_picker_sheet.dart';
 import 'clock_text.dart';
 import 'cycle_dots.dart';
+import 'duration_ruler.dart';
 import 'hold_to_stop.dart';
 import 'rolling_clock.dart';
 import 'timer_controller.dart';
@@ -31,6 +32,7 @@ import 'tomato_mascot.dart';
 /// - Break: the card blurs away and the break countdown comes into focus.
 /// - Back to idle: everything returns, the pile rises, and the new tomato
 ///   drops onto it.
+/// - Tap the digits (idle): a ruler under them sets the task's focus length.
 class TimerScreen extends StatefulWidget {
   const TimerScreen({
     super.key,
@@ -39,6 +41,7 @@ class TimerScreen extends StatefulWidget {
     this.onSettings,
     this.onCalendar,
     this.onSummary,
+    this.onAdjusting,
   });
 
   /// False while another page covers the timer: the pile rests.
@@ -50,6 +53,9 @@ class TimerScreen extends StatefulWidget {
   final VoidCallback? onSettings;
   final VoidCallback? onCalendar;
   final VoidCallback? onSummary;
+
+  /// The duration ruler opened (true) or closed (false).
+  final ValueChanged<bool>? onAdjusting;
 
   @override
   State<TimerScreen> createState() => _TimerScreenState();
@@ -70,7 +76,17 @@ class _TimerScreenState extends State<TimerScreen>
     reverseDuration: const Duration(milliseconds: 450),
   );
 
+  /// The duration ruler: 0 = closed, 1 = open.
+  late final AnimationController _ruler = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 320),
+  );
+
   late final TiltSource _deviceTilt = widget.tilt ?? SensorTilt.forThisDevice();
+
+  /// The ruler is open, set to [_draft] minutes.
+  bool _adjusting = false;
+  int _draft = 25;
 
   TimerController? _timer;
   TimerPhase _phase = TimerPhase.idle;
@@ -100,7 +116,31 @@ class _TimerScreenState extends State<TimerScreen>
     _timer?.removeListener(_onTimer);
     _run.dispose();
     _done.dispose();
+    _ruler.dispose();
     super.dispose();
+  }
+
+  void _openRuler() {
+    if (_adjusting || _phase != TimerPhase.idle) return;
+    setState(() {
+      _adjusting = true;
+      _draft = _timer!.task.focusMinutes;
+      _roll = false;
+    });
+    _ruler.forward();
+    widget.onAdjusting?.call(true);
+  }
+
+  /// Keeps the new length for the task.
+  void _closeRuler() {
+    if (!_adjusting) return;
+    final task = _timer!.task;
+    if (_draft != task.focusMinutes) {
+      AppScope.of(context).tasks.save(task.copyWith(focusMinutes: _draft));
+    }
+    setState(() => _adjusting = false);
+    _ruler.reverse();
+    widget.onAdjusting?.call(false);
   }
 
   void _setPhase(TimerPhase phase) {
@@ -154,28 +194,55 @@ class _TimerScreenState extends State<TimerScreen>
       listenable: services.settings,
       builder: (context, _) {
         final settings = services.settings.value;
-        return Scaffold(
-          body: _Background(
-            phase: _phase,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                _PileLayer(
-                  run: _run,
-                  child: WeekPile(
-                    active: _phase == TimerPhase.idle && widget.visible,
-                    tilt: settings.tilt ? _deviceTilt : const NoTilt(),
-                    haptics: settings.haptics,
-                    firstWeekday: settings.firstWeekday,
+        return PopScope(
+          canPop: !_adjusting,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _closeRuler();
+          },
+          child: Scaffold(
+            body: _Background(
+              phase: _phase,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _PileLayer(
+                    run: _run,
+                    child: WeekPile(
+                      active: _phase == TimerPhase.idle && widget.visible,
+                      tilt: settings.tilt ? _deviceTilt : const NoTilt(),
+                      haptics: settings.haptics,
+                      firstWeekday: settings.firstWeekday,
+                    ),
                   ),
-                ),
-                SafeArea(
-                  child: LayoutBuilder(
-                    builder: (context, box) =>
-                        _stage(context, box.biggest, settings),
+                  // The pile steps back behind a plain background while the
+                  // ruler is open; a tap on it closes the ruler.
+                  AnimatedBuilder(
+                    animation: _ruler,
+                    builder: (context, _) {
+                      final t = Curves.easeOut.transform(_ruler.value);
+                      if (t == 0) return const SizedBox.shrink();
+                      final c = context.pomo;
+                      return GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _adjusting ? _closeRuler : null,
+                        child: ColoredBox(
+                          color: Color.lerp(
+                            c.bgTop,
+                            c.bgBottom,
+                            0.5,
+                          )!.withValues(alpha: 0.9 * t),
+                        ),
+                      );
+                    },
                   ),
-                ),
-              ],
+                  SafeArea(
+                    child: LayoutBuilder(
+                      builder: (context, box) =>
+                          _stage(context, box.biggest, settings),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -202,14 +269,16 @@ class _TimerScreenState extends State<TimerScreen>
     final startY = math.max(size.height * 0.64, idleBelow + 150 * s);
 
     return AnimatedBuilder(
-      animation: Listenable.merge([_run, _done]),
+      animation: Listenable.merge([_run, _done, _ruler]),
       builder: (context, _) {
         final state = timer.state;
         final run = Curves.easeInOutCubic.transform(_run.value);
+        final ruler = Curves.easeOutCubic.transform(_ruler.value);
         // Idle controls leave early and return late; running ones the
-        // other way round.
-        final idleShown =
+        // other way round. The ruler takes their place.
+        final idleOnly =
             1 - Curves.easeOut.transform((_run.value / 0.45).clamp(0.0, 1.0));
+        final idleShown = idleOnly * (1 - ruler);
         final runShown = Curves.easeIn.transform(
           ((_run.value - 0.55) / 0.45).clamp(0.0, 1.0),
         );
@@ -223,7 +292,7 @@ class _TimerScreenState extends State<TimerScreen>
         final digitsY = lerpDouble(idleY, runY, run)!;
         final halfDigits = digitsHeight * digitsScale / 2;
         final belowTop = digitsY + halfDigits + 8 * s;
-        final idle = _phase == TimerPhase.idle;
+        final idle = _phase == TimerPhase.idle && !_adjusting;
 
         if (_phase == TimerPhase.focusDone) {
           _doneCard = _DoneCard(timer: timer, size: size, scale: s);
@@ -280,16 +349,23 @@ class _TimerScreenState extends State<TimerScreen>
                     scale: digitsScale,
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: RollingClock(
-                        text: _digitsText(timer),
-                        roll: _roll,
-                        style: TextStyle(
-                          fontSize: digitsFont,
-                          fontWeight: FontWeight.w800,
-                          height: 1.05,
-                          letterSpacing: -1.5 * s,
-                          color: context.pomo.textPrimary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                      child: _DigitsButton(
+                        enabled: _phase == TimerPhase.idle,
+                        adjusting: _adjusting,
+                        onTap: _adjusting ? _closeRuler : _openRuler,
+                        child: RollingClock(
+                          text: _adjusting
+                              ? formatClock(Duration(minutes: _draft))
+                              : _digitsText(timer),
+                          roll: _roll && !_adjusting,
+                          style: TextStyle(
+                            fontSize: digitsFont,
+                            fontWeight: FontWeight.w800,
+                            height: 1.05,
+                            letterSpacing: -1.5 * s,
+                            color: context.pomo.textPrimary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ),
                     ),
@@ -297,6 +373,63 @@ class _TimerScreenState extends State<TimerScreen>
                 ),
               ),
             ),
+            if (ruler > 0) ...[
+              Positioned(
+                key: const ValueKey('ruler'),
+                left: 0,
+                right: 0,
+                top: belowTop,
+                child: IgnorePointer(
+                  ignoring: !_adjusting,
+                  child: Opacity(
+                    opacity: ruler,
+                    child: Transform.translate(
+                      offset: Offset(0, 18 * s * (1 - ruler)),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          DurationRuler(
+                            minutes: _draft,
+                            min: PomoTask.minFocus,
+                            max: PomoTask.maxFocus,
+                            haptics: settings.haptics,
+                            onChanged: (m) => setState(() => _draft = m),
+                          ),
+                          SizedBox(height: 6 * s),
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 24 * s),
+                            child: Text(
+                              'phút tập trung · ${timer.task.name}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: _textStyle(
+                                context,
+                                15 * s,
+                                FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              _centeredAt(
+                key: const ValueKey('ruler-done'),
+                y: startY,
+                child: _Fade(
+                  opacity: ruler,
+                  enabled: _adjusting,
+                  child: _Pill(
+                    label: 'Xong',
+                    onPressed: _closeRuler,
+                    scale: s,
+                    primary: true,
+                  ),
+                ),
+              ),
+            ],
             if (idleShown > 0)
               Positioned(
                 key: const ValueKey('idle-below'),
@@ -463,6 +596,35 @@ class _Fade extends StatelessWidget {
     return IgnorePointer(
       ignoring: !enabled,
       child: Opacity(opacity: opacity, child: child),
+    );
+  }
+}
+
+/// The idle digits: tap to set the focus length (and again to close).
+class _DigitsButton extends StatelessWidget {
+  const _DigitsButton({
+    required this.enabled,
+    required this.adjusting,
+    required this.onTap,
+    required this.child,
+  });
+
+  final bool enabled;
+  final bool adjusting;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled) return child;
+    return Semantics(
+      button: true,
+      hint: adjusting ? 'Xong' : 'Đổi thời gian tập trung',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: child,
+      ),
     );
   }
 }

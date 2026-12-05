@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 import 'dart:ui' show Offset, Size;
 
+/// A side of the pile's box.
+enum PileEdge { left, top, right, bottom }
+
 /// One tomato in the pile: a disc that falls, bounces a little and rolls.
 ///
 /// Units are logical pixels and seconds; y grows downwards like the screen.
@@ -37,9 +40,11 @@ class PileBody {
   /// Radians per second, clockwise on screen.
   double spin;
 
-  /// Bodies dropped in from above the top edge pass through it; once fully
-  /// inside, the top edge holds them in like the other walls.
-  bool inside = false;
+  /// A body dropped in from outside the box comes in through this edge,
+  /// which lets it pass. Once it is fully inside (null) every edge holds it.
+  PileEdge? entering;
+
+  bool get inside => entering == null;
 
   /// Set by [PileWorld] on the first hard landing (for a haptic tick).
   bool landed = false;
@@ -47,8 +52,8 @@ class PileBody {
   double get speed => math.sqrt(vx * vx + vy * vy);
 }
 
-/// A tiny 2D physics world for the tomato pile: discs, gravity, friction
-/// and walls (left, right, floor, and a lid once a body is inside).
+/// A tiny 2D physics world for the tomato pile: discs, gravity in any
+/// direction on the screen, friction, and the four sides of the box as walls.
 ///
 /// Sequential impulses with clamped accumulated impulses, then a position
 /// pass. Small and deterministic, which is all a pile of tomatoes needs.
@@ -97,8 +102,14 @@ class PileWorld {
     if (value == _size) return;
     _size = value;
     for (final b in bodies) {
-      b.x = b.x.clamp(b.radius, math.max(b.radius, value.width - b.radius));
-      if (b.y > value.height - b.radius) b.y = value.height - b.radius;
+      if (b.entering != PileEdge.left) b.x = math.max(b.x, b.radius);
+      if (b.entering != PileEdge.right) {
+        b.x = math.min(b.x, math.max(b.radius, value.width - b.radius));
+      }
+      if (b.entering != PileEdge.top) b.y = math.max(b.y, b.radius);
+      if (b.entering != PileEdge.bottom) {
+        b.y = math.min(b.y, math.max(b.radius, value.height - b.radius));
+      }
     }
     wake();
   }
@@ -119,7 +130,18 @@ class PileWorld {
   /// True while nothing moves: the caller can stop its frame loop.
   bool get isAsleep => _asleep;
 
+  /// A body outside the box comes in through the edge it is beyond.
   void add(PileBody body) {
+    final r = body.radius;
+    body.entering ??= body.y - r < 0
+        ? PileEdge.top
+        : body.y + r > _size.height
+        ? PileEdge.bottom
+        : body.x - r < 0
+        ? PileEdge.left
+        : body.x + r > _size.width
+        ? PileEdge.right
+        : null;
     bodies.add(body);
     wake();
   }
@@ -147,11 +169,13 @@ class PileWorld {
       final reach = radius + b.radius;
       if (d >= reach) continue;
       final falloff = 1 - d / reach;
-      final nx = d < 1e-3 ? 0.0 : dx / d;
-      final ny = d < 1e-3 ? -1.0 : dy / d;
-      // Mostly away from the finger, with a hop so the pile loosens.
-      b.vx += nx * strength * falloff;
-      b.vy += (ny - 0.6) * strength * falloff;
+      final g = _gravityDir;
+      final nx = d < 1e-3 ? -g.dx : dx / d;
+      final ny = d < 1e-3 ? -g.dy : dy / d;
+      // Mostly away from the finger, with a hop against gravity so the pile
+      // loosens.
+      b.vx += (nx - 0.6 * g.dx) * strength * falloff;
+      b.vy += (ny - 0.6 * g.dy) * strength * falloff;
       b.spin += (nx >= 0 ? 1 : -1) * 6 * falloff;
       moved++;
     }
@@ -243,7 +267,7 @@ class PileWorld {
       b.x += b.vx * h;
       b.y += b.vy * h;
       b.angle = (b.angle + b.spin * h) % (2 * math.pi);
-      if (!b.inside && b.y - b.radius >= 0) b.inside = true;
+      if (b.entering != null && _passedEdge(b)) b.entering = null;
     }
 
     for (var it = 0; it < _positionIterations; it++) {
@@ -273,17 +297,37 @@ class PileWorld {
     }
   }
 
+  /// Fully inside past the edge it came through, or pulled back out
+  /// through it: from now on that edge holds it like the others.
+  bool _passedEdge(PileBody b) {
+    final r = b.radius, g = _gravityDir;
+    return switch (b.entering!) {
+      PileEdge.top => b.y - r >= 0 || g.dy < -0.3,
+      PileEdge.bottom => b.y + r <= _size.height || g.dy > 0.3,
+      PileEdge.left => b.x - r >= 0 || g.dx < -0.3,
+      PileEdge.right => b.x + r <= _size.width || g.dx > 0.3,
+    };
+  }
+
   void _collide() {
     _contacts.clear();
     final w = _size.width, hgt = _size.height;
     const m = _margin;
     for (var i = 0; i < bodies.length; i++) {
       final b = bodies[i];
-      final r = b.radius;
-      if (b.x - r < m) _contacts.add(_Contact.wall(i, _Wall.left));
-      if (b.x + r > w - m) _contacts.add(_Contact.wall(i, _Wall.right));
-      if (b.y + r > hgt - m) _contacts.add(_Contact.wall(i, _Wall.floor));
-      if (b.inside && b.y - r < m) _contacts.add(_Contact.wall(i, _Wall.lid));
+      final r = b.radius, entering = b.entering;
+      if (entering != PileEdge.left && b.x - r < m) {
+        _contacts.add(_Contact.wall(i, PileEdge.left));
+      }
+      if (entering != PileEdge.right && b.x + r > w - m) {
+        _contacts.add(_Contact.wall(i, PileEdge.right));
+      }
+      if (entering != PileEdge.bottom && b.y + r > hgt - m) {
+        _contacts.add(_Contact.wall(i, PileEdge.bottom));
+      }
+      if (entering != PileEdge.top && b.y - r < m) {
+        _contacts.add(_Contact.wall(i, PileEdge.top));
+      }
     }
 
     // Sweep along x: only bodies that overlap in x can touch.
@@ -311,17 +355,15 @@ class PileWorld {
   }
 }
 
-enum _Wall { left, right, floor, lid }
-
 /// A contact between body [a] and body [b], or a wall when [b] is -1.
 /// The normal points from [a] towards [b] (or into the wall).
 class _Contact {
   _Contact.pair(this.a, this.b) : wall = null;
-  _Contact.wall(this.a, _Wall this.wall) : b = -1;
+  _Contact.wall(this.a, PileEdge this.wall) : b = -1;
 
   final int a;
   final int b;
-  final _Wall? wall;
+  final PileEdge? wall;
 
   /// Same pair (or body and wall) gives the same key from step to step.
   int get key => wall == null ? a * 65536 + b : -(a * 4 + wall!.index + 1);
@@ -346,16 +388,16 @@ class _Contact {
 
   void _normal(List<PileBody> bodies) {
     switch (wall) {
-      case _Wall.left:
+      case PileEdge.left:
         nx = -1;
         ny = 0;
-      case _Wall.right:
+      case PileEdge.right:
         nx = 1;
         ny = 0;
-      case _Wall.floor:
+      case PileEdge.bottom:
         nx = 0;
         ny = 1;
-      case _Wall.lid:
+      case PileEdge.top:
         nx = 0;
         ny = -1;
       case null:
@@ -413,10 +455,10 @@ class _Contact {
   double _depth(List<PileBody> bodies, Size size) {
     final p = bodies[a];
     return switch (wall) {
-      _Wall.left => p.radius - p.x,
-      _Wall.right => p.x + p.radius - size.width,
-      _Wall.floor => p.y + p.radius - size.height,
-      _Wall.lid => p.radius - p.y,
+      PileEdge.left => p.radius - p.x,
+      PileEdge.right => p.x + p.radius - size.width,
+      PileEdge.bottom => p.y + p.radius - size.height,
+      PileEdge.top => p.radius - p.y,
       null => () {
         final q = bodies[b];
         final dx = q.x - p.x, dy = q.y - p.y;

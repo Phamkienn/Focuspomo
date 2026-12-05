@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'dart:io' show Platform;
-import 'dart:math' as math;
-import 'dart:ui' show Offset;
 
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+import 'package:flutter/services.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
 /// Where accelerometer readings come from (a fake in tests).
@@ -12,6 +11,12 @@ abstract interface class TiltSource {
   /// a phone standing upright reads about (0, 9.8, 0). Empty when the
   /// device has no sensor.
   Stream<(double, double, double)> readings();
+
+  /// How far the screen's picture is turned against the device held the
+  /// usual way up, in quarter turns: Android's display rotation, so 1 when
+  /// the device is turned a quarter to the left (its right edge up) and the
+  /// picture turned with it. Null when unknown.
+  Future<int?> screenRotation();
 }
 
 /// No sensor (Windows, tests): the pile falls straight down.
@@ -20,11 +25,16 @@ class NoTilt implements TiltSource {
 
   @override
   Stream<(double, double, double)> readings() => const Stream.empty();
+
+  @override
+  Future<int?> screenRotation() async => 0;
 }
 
 /// The phone or tablet accelerometer (Android and iOS; no permission needed).
 class SensorTilt implements TiltSource {
   const SensorTilt();
+
+  static const _screen = MethodChannel('pomo/screen');
 
   /// Sensors on Android and iOS only.
   static TiltSource forThisDevice() =>
@@ -38,22 +48,42 @@ class SensorTilt implements TiltSource {
           .map((e) => (e.x, e.y, e.z))
           // A device without an accelerometer: just no tilt.
           .handleError((Object _) {});
+
+  @override
+  Future<int?> screenRotation() async {
+    try {
+      return await _screen.invokeMethod<int>('rotation');
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
 }
 
 /// Turns raw accelerometer readings into the pile's gravity on screen.
 ///
 /// - Smooths the readings (a hand never holds still).
-/// - Finds how the UI is turned against the device: of the two turns that
-///   match the screen's orientation, the one where gravity points most
-///   "down" (the OS rotated the UI so that down is down).
-/// - A device lying flat pulls straight down, and tomatoes never fall up
-///   over the timer.
+/// - Turns them by the screen's [rotation], so the pile falls the way the
+///   world does: a phone held upside down (the screen not turned) pours its
+///   tomatoes to the top of the screen; an iPad whose screen turned with it
+///   keeps them at the bottom.
+/// - A device lying flat pulls straight down the screen.
 class TiltGravity {
   static const _smoothing = 0.2;
   static const _g = 9.81;
 
+  /// The device counts as flat below this much gravity along the screen
+  /// (in g), and tilted again above [_tiltedAbove], so it doesn't flicker.
+  static const _flatBelow = 0.15, _tiltedAbove = 0.25;
+
   double _x = 0, _y = _g;
-  int? _turns;
+  bool _flat = false;
+  int? _guess;
+
+  /// The screen's rotation from [TiltSource.screenRotation]. While unknown
+  /// it is guessed from how the screen is held.
+  int? rotation;
 
   /// Gravity direction (unit vector, y down) for the latest [reading].
   Offset update((double, double, double) reading, {required bool landscape}) {
@@ -65,48 +95,34 @@ class TiltGravity {
 
   @visibleForTesting
   Offset direction(double ax, double ay, {required bool landscape}) {
-    // In the device's own (portrait) frame, on screen axes.
-    final g = Offset(-ax, ay);
-    final options = landscape ? const [1, 3] : const [0, 2];
-    var turns = _turns;
-    if (turns == null || !options.contains(turns)) {
-      turns = options.reduce(
-        (a, b) => _rotate(g, a).dy >= _rotate(g, b).dy ? a : b,
-      );
-    } else {
-      // Only flip when the other turn is clearly better (upside down).
-      final other = options.firstWhere((t) => t != turns);
-      if (_rotate(g, other).dy > _rotate(g, turns).dy + 0.9) turns = other;
-    }
-    _turns = turns;
-    return gravityFrom(_rotate(g, turns));
-  }
-
-  /// [g] in units of 9.81 m/s², on screen axes.
-  static Offset gravityFrom(Offset g) {
-    const down = Offset(0, 1);
+    final g = onScreen(ax, ay, rotation ?? _guessRotation(ax, ay, landscape));
     final m = g.distance;
-    if (m < 0.15) return down;
-    final w = _smoothstep(0.15, 0.45, m);
-    var dir = Offset.lerp(down, g / m, w)!;
-    dir = dir / dir.distance;
-    if (dir.dy < 0.2) {
-      // Sideways at most: keep a little "down" so nothing climbs the wall.
-      final x = math.sqrt(1 - 0.04) * (dir.dx >= 0 ? 1 : -1);
-      dir = Offset(x, 0.2);
-    }
-    return dir;
+    _flat = m < (_flat ? _tiltedAbove : _flatBelow);
+    return _flat ? const Offset(0, 1) : g / m;
   }
 
-  static Offset _rotate(Offset v, int quarterTurns) => switch (quarterTurns) {
-    0 => v,
-    1 => Offset(-v.dy, v.dx),
-    2 => Offset(-v.dx, -v.dy),
-    _ => Offset(v.dy, -v.dx),
-  };
+  /// Gravity along the screen (y down) from readings in the device's axes.
+  static Offset onScreen(double ax, double ay, int rotation) =>
+      switch (rotation % 4) {
+        0 => Offset(-ax, ay),
+        1 => Offset(ay, ax),
+        2 => Offset(ax, -ay),
+        _ => Offset(-ay, -ax),
+      };
 
-  static double _smoothstep(double a, double b, double x) {
-    final t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    return t * t * (3 - 2 * t);
+  /// Without the real rotation: upright in portrait, and in landscape the
+  /// side that was down when the screen turned.
+  int _guessRotation(double ax, double ay, bool landscape) {
+    if (!landscape) return _guess = 0;
+    final current = _guess ?? 0;
+    if (current == 1 || current == 3) {
+      final other = 4 - current;
+      // Only flip when the other side is clearly better.
+      if (onScreen(ax, ay, other).dy > onScreen(ax, ay, current).dy + 0.9) {
+        return _guess = other;
+      }
+      return current;
+    }
+    return _guess = onScreen(ax, ay, 1).dy >= onScreen(ax, ay, 3).dy ? 1 : 3;
   }
 }

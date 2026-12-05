@@ -18,6 +18,37 @@ import UserNotifications
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "PomoNotifyPlugin") {
       PomoNotifyPlugin.register(with: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "PomoScreenPlugin") {
+      PomoScreenPlugin.register(with: registrar)
+    }
+  }
+}
+
+/// How the screen is turned, for the tomato pile's gravity ("pomo/screen").
+///
+/// Answers in Android's terms: quarter turns of the picture against the
+/// device held upright, 1 when the device is turned a quarter to the left.
+final class PomoScreenPlugin: NSObject, FlutterPlugin {
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(name: "pomo/screen", binaryMessenger: registrar.messenger())
+    registrar.addMethodCallDelegate(PomoScreenPlugin(), channel: channel)
+  }
+
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    guard call.method == "rotation" else {
+      result(FlutterMethodNotImplemented)
+      return
+    }
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+    switch scene?.interfaceOrientation {
+    case .portrait?: result(0)
+    // Home button (or bottom edge) on the right: turned a quarter to the left.
+    case .landscapeRight?: result(1)
+    case .portraitUpsideDown?: result(2)
+    case .landscapeLeft?: result(3)
+    default: result(nil)
+    }
   }
 }
 

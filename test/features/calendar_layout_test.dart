@@ -4,32 +4,98 @@ import 'package:pomo/core/formats.dart';
 import 'package:pomo/domain/focus_session.dart';
 import 'package:pomo/features/calendar/day_layout.dart';
 
-FocusSession session(String id, DateTime start, int minutes) => FocusSession(
+FocusSession session(
+  String id,
+  DateTime start,
+  int minutes, {
+  String task = 'study',
+  bool stopped = false,
+}) => FocusSession(
   id: id,
-  taskId: null,
-  taskName: 'Học tập',
+  taskId: task,
+  taskName: task == 'study' ? 'Học tập' : task,
   taskColor: 0xFF029E4D,
   start: start.toUtc(),
   end: start.add(Duration(minutes: minutes)).toUtc(),
   plannedSeconds: minutes * 60,
   focusedSeconds: minutes * 60,
-  result: SessionResult.completed,
+  result: stopped ? SessionResult.stopped : SessionResult.completed,
   cycle: 1,
   totalCycles: 1,
   device: 'test',
 );
 
+/// Each session its own block.
+List<SessionGroup> singles(List<FocusSession> sessions) => [
+  for (final s in sessions) SessionGroup([s]),
+];
+
+/// The ids in each group.
+List<List<String>> ids(List<SessionGroup> groups) => [
+  for (final g in groups) [for (final s in g.sessions) s.id],
+];
+
 void main() {
   final day = DateTime(2026, 12, 4);
   final next = addDays(day, 1);
 
+  group('groupSessions', () {
+    test('a run of one task with short and long breaks is one group', () {
+      final groups = groupSessions([
+        session('c', DateTime(2026, 12, 4, 9, 0), 25),
+        session('a', DateTime(2026, 12, 4, 8, 0), 25),
+        session('b', DateTime(2026, 12, 4, 8, 30), 25),
+        // A long break of 15 minutes.
+        session('d', DateTime(2026, 12, 4, 9, 40), 25, stopped: true),
+      ]);
+      expect(ids(groups), [
+        ['a', 'b', 'c', 'd'],
+      ]);
+      final g = groups.single;
+      expect(g.start, DateTime(2026, 12, 4, 8).toUtc());
+      expect(g.end, DateTime(2026, 12, 4, 10, 5).toUtc());
+      expect(g.focusedSeconds, 100 * 60);
+      expect((g.completed, g.stopped), (3, 1));
+      expect(g.id, 'a');
+    });
+
+    test('a longer pause or another task starts a new block', () {
+      final groups = groupSessions([
+        session('a', DateTime(2026, 12, 4, 8, 0), 25),
+        session('b', DateTime(2026, 12, 4, 8, 41), 25), // 16 minutes later
+        session('c', DateTime(2026, 12, 4, 9, 10), 25, task: 'Đọc'),
+        session('d', DateTime(2026, 12, 4, 9, 40), 25),
+        session('e', DateTime(2026, 12, 4, 10, 10), 25),
+      ]);
+      expect(ids(groups), [
+        ['a'],
+        ['b'],
+        ['c'],
+        ['d', 'e'],
+      ]);
+    });
+
+    test('overlapping sessions of one task join, of others do not', () {
+      final groups = groupSessions([
+        session('a', DateTime(2026, 12, 4, 11), 50),
+        session('b', DateTime(2026, 12, 4, 11, 20), 20),
+        session('c', DateTime(2026, 12, 4, 11, 30), 20, task: 'Đọc'),
+      ]);
+      expect(ids(groups), [
+        ['a', 'b'],
+        ['c'],
+      ]);
+      expect(groups.first.end, DateTime(2026, 12, 4, 11, 50).toUtc());
+    });
+  });
+
   group('layoutDay', () {
     test('one after another: each has the whole width', () {
       final placed = layoutDay(
-        [
+        singles([
           session('a', DateTime(2026, 12, 4, 9), 25),
           session('b', DateTime(2026, 12, 4, 9, 30), 25),
-        ],
+        ]),
         day,
         next,
       );
@@ -41,15 +107,15 @@ void main() {
 
     test('overlapping sessions sit side by side', () {
       final placed = layoutDay(
-        [
+        singles([
           session('a', DateTime(2026, 12, 4, 11), 50),
           session('b', DateTime(2026, 12, 4, 11, 20), 20),
           session('c', DateTime(2026, 12, 4, 13), 25),
-        ],
+        ]),
         day,
         next,
       );
-      expect(placed.map((p) => (p.session.id, p.lane, p.lanes)), [
+      expect(placed.map((p) => (p.group.id, p.lane, p.lanes)), [
         ('a', 0, 2),
         ('b', 1, 2),
         ('c', 0, 1),
@@ -57,7 +123,9 @@ void main() {
     });
 
     test('a session across midnight shows on both days', () {
-      final late = session('a', DateTime(2026, 12, 4, 23, 50), 25);
+      final late = SessionGroup([
+        session('a', DateTime(2026, 12, 4, 23, 50), 25),
+      ]);
       final today = layoutDay([late], day, next).single;
       expect((today.top, today.bottom), (1430.0, 1440.0));
       final tomorrow = layoutDay([late], next, addDays(next, 1)).single;
@@ -67,10 +135,10 @@ void main() {
 
     test('tiny sessions keep room for their blocks', () {
       final placed = layoutDay(
-        [
+        singles([
           session('a', DateTime(2026, 12, 4, 9), 1),
           session('b', DateTime(2026, 12, 4, 9, 5), 1),
-        ],
+        ]),
         day,
         next,
         minMinutes: 18,

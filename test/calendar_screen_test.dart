@@ -121,6 +121,40 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('back-to-back sessions make one block; pick one to edit', (
+    tester,
+  ) async {
+    final app = await launch(tester);
+    addSession(app, 'a', DateTime(2026, 12, 4, 8, 0), 25);
+    addSession(app, 'b', DateTime(2026, 12, 4, 8, 30), 25);
+    addSession(app, 'c', DateTime(2026, 12, 4, 9, 0), 25);
+    await openCalendar(tester);
+    expect(
+      find.bySemanticsLabel(
+        'Học tập, 08:00 đến 09:25, 3 phiên, tập trung 1 giờ 15 phút',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.bySemanticsLabel(RegExp('^Học tập, 08:00')));
+    await frames(tester);
+    expect(find.text('Chọn một phiên để sửa hoặc xoá'), findsOneWidget);
+    expect(find.text('08:30 – 08:55'), findsOneWidget);
+    await tester.tap(find.text('08:30 – 08:55'));
+    await frames(tester);
+    expect(find.text('Sửa phiên'), findsOneWidget);
+    await tester.tap(find.text('Dừng sớm'));
+    await tester.tap(find.text('Lưu'));
+    await frames(tester);
+    final b = today(app).firstWhere((s) => s.id == 'b');
+    expect(b.result, SessionResult.stopped);
+    expect(
+      find.bySemanticsLabel(RegExp(r'^Học tập, 08:00 .*1 phiên dừng sớm$')),
+      findsOneWidget,
+    );
+    await close(tester);
+  });
+
   testWidgets('saving without changes keeps the recorded times', (
     tester,
   ) async {

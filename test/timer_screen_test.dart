@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pomo/app.dart';
 import 'package:pomo/app_services.dart';
 import 'package:pomo/domain/timer_engine.dart';
+import 'package:pomo/features/timer/duration_ruler.dart';
 import 'package:pomo/features/timer/tomato_mascot.dart';
 
 import 'support/test_app.dart';
@@ -211,6 +212,44 @@ void main() {
     await tester.pump(const Duration(minutes: 24));
     await settle(tester);
     expect(find.text('Làm tốt lắm!'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('tap the digits: a ruler sets the focus length', (tester) async {
+    final app = await launch(tester);
+    await tester.tap(find.text('25:00'));
+    await settle(tester);
+    expect(find.text('Xong'), findsOneWidget);
+    expect(find.text('phút tập trung · Học tập'), findsOneWidget);
+
+    // Five minutes to the left (after the touch slop): 30.
+    final ruler = find.byType(DurationRuler);
+    const slop = 20.0;
+    await tester.drag(
+      ruler,
+      const Offset(-5 * DurationRuler.spacing - slop, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('30:00'), findsOneWidget);
+    expect(app.timer.task.focusMinutes, 25, reason: 'kept only on "Xong"');
+
+    await tester.tap(find.text('Xong'));
+    await settle(tester);
+    expect(find.text('Xong'), findsNothing);
+    expect(find.text('30:00'), findsOneWidget);
+    expect(app.timer.task.focusMinutes, 30);
+    expect(app.tasks.first.focusMinutes, 30);
+
+    // Back closes the ruler too, keeping the choice.
+    await tester.tap(find.text('30:00'));
+    await settle(tester);
+    await tester.drag(ruler, const Offset(3 * DurationRuler.spacing + slop, 0));
+    await tester.pumpAndSettle();
+    final dynamic shell = tester.state(find.byType(WidgetsApp));
+    await shell.didPopRoute();
+    await settle(tester);
+    expect(find.text('Xong'), findsNothing);
+    expect(app.timer.task.focusMinutes, 27);
     await close(tester);
   });
 
