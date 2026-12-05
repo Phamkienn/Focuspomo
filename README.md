@@ -41,7 +41,7 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
   - **Ngày mới bắt đầu lúc** (0:00 sẵn, chọn được đến 6:00): thức khuya thì phiên lúc 1–2 giờ sáng vẫn tính cho hôm trước
     trong Thống kê, Lịch, chuỗi ngày và đống cà chua.
   - Các lựa chọn này nằm trong **Cài đặt** → **Tập trung** và **Ngày & tuần**.
-- **Phase 2** ✅ (v0.5.0, bản này): **Chặn app khi tập trung**.
+- **Phase 2** ✅ (v0.5.0): **Chặn app khi tập trung**.
   - **Samsung**: mở app trong danh sách chặn (TikTok, YouTube…) lúc đang tập trung thì Pomo che app đó bằng màn hình chặn:
     cà chua của app, thời gian còn lại, nút **Quay lại tập trung**. Vẫn chặn khi Pomo đang đóng, đến hết phiên.
     Cần bật quyền một lần: xem [Bật chặn app trên Samsung](#bật-chặn-app-trên-samsung).
@@ -55,6 +55,16 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
     không sửa được danh sách, không tắt được hai công tắc này cho đến hết phiên.
   - Không bao giờ chặn: Điện thoại, Tin nhắn, bàn phím, màn hình chính, Cài đặt, Google Maps, app xác thực 2 bước
     (Samsung); Explorer, Task Manager, màn hình khoá (Windows). App ngân hàng không có trong gợi ý, chỉ bị chặn nếu bạn tự chọn.
+- **v0.5.1** (bản này):
+  - **Đếm giờ trên màn hình khoá**: bật màn hình lên lúc Pomo đang chạy là thấy thời gian còn lại, kể cả khi Pomo đang đóng.
+    Samsung: thông báo đếm ngược (im lặng) hiện trên màn hình khoá. iPad (iPadOS 17 trở lên): Hoạt động trực tiếp (Live Activity).
+    Xem [Đếm giờ trên màn hình khoá](#đếm-giờ-trên-màn-hình-khoá).
+  - Thông báo **không còn ghi tên task** (màn hình khoá thì ai cầm máy cũng đọc được), chỉ ghi "Đang tập trung · Cycle 1/4".
+  - **Cỡ giao diện**: **Cài đặt** → **Giao diện** → **Cỡ giao diện**. **Tự động** (sẵn) làm mọi thứ trên iPad to hơn
+    20–50% tuỳ cỡ màn hình (iPad thường 130%); chọn tay được 100%, 115%, 130%, 150%, cả trên Windows.
+  - Chặn app chắc hơn: dịch vụ chặn tự kiểm tra lại danh sách luôn cho phép (Điện thoại, Tin nhắn…), quên danh sách của phiên
+    ngay khi phiên hết; Windows không bị treo theo chương trình bị treo.
+  - Cài trên Samsung: Play Protect chặn vì Pomo dùng dịch vụ Trợ năng. Cách cài: [Play Protect chặn cài](#samsung-play-protect-chặn-cài).
 - **Phase 3** (tiếp theo): kết nối Notion Schedule. Từ đây app mới có Internet, và chỉ tới `api.notion.com`.
 - Lộ trình đầy đủ: [docs/PLAN.md](docs/PLAN.md) mục 7. Thiết kế: [docs/design/DESIGN_REFERENCE.md](docs/design/DESIGN_REFERENCE.md).
 
@@ -77,6 +87,8 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
 | Xem, thêm, sửa phiên | Vuốt **sang trái** (hoặc nút lịch). **+** thêm phiên quên bấm giờ; bấm vào một khối để sửa hoặc xoá (khối gộp nhiều phiên thì chọn phiên trong danh sách) |
 | Cài đặt | Vuốt **sang phải** (hoặc nút ☰) |
 | Đẩy đống cà chua | Chạm vào đống, hoặc nghiêng/lật máy (Samsung, iPad). Máy nằm phẳng thì cà chua nằm dưới đáy |
+| Chữ và nút to hơn | **Cài đặt** → **Giao diện** → **Cỡ giao diện** |
+| Xem giờ mà không mở khoá | Bật màn hình lên: đếm giờ nằm trên màn hình khoá. Không thấy thì xem [mục này](#đếm-giờ-trên-màn-hình-khoá) |
 
 Đang tập trung thì không vuốt sang màn khác được, để khỏi lỡ tay. Nút Back của Samsung luôn đưa về đồng hồ.
 
@@ -107,17 +119,52 @@ thống là **không** lấy nội dung cửa sổ (chi tiết: [SECURITY.md](SE
 Lần đầu bấm **Bắt đầu**, Samsung và iPad hỏi quyền thông báo: chọn **Cho phép** để được báo khi hết giờ lúc app đang đóng.
 Windows chưa có thông báo khi app đóng; khi app đang mở (kể cả thu nhỏ) thì phát âm báo.
 
+### Đếm giờ trên màn hình khoá
+
+Bấm **Bắt đầu** rồi khoá máy: bật màn hình lên là thấy thời gian còn lại, tự đếm kể cả khi Pomo đang đóng. Đang tạm dừng thì
+hiện số phút còn lại đứng yên và giờ tự chạy tiếp. Hết giờ thì hiện "Hết giờ tập trung" cho tới khi bạn mở Pomo.
+Chỉ có "Đang tập trung", "Nghỉ ngắn", số cycle và giờ: **không có tên task**.
+
+**Samsung**: cần cho Pomo gửi thông báo (lần đầu bấm Bắt đầu chọn **Cho phép**). Nếu màn hình khoá không hiện:
+
+1. **Cài đặt** → **Màn hình khoá và AOD** (máy cũ: **Màn hình khoá**) → **Thông báo** → bật, kiểu hiển thị chọn **Chi tiết**
+   và tắt **Ẩn nội dung**.
+2. **Cài đặt** → **Ứng dụng** → **Pomo** → **Thông báo**: bật, và bật mục **Đếm ngược** (mục cũ "Đang chạy" của bản 0.5.0 đã bỏ).
+
+Android 16 trở lên còn có thể hiện đếm giờ thành chip nhỏ trên thanh trạng thái (Live Update), tuỳ máy.
+
+**iPad** (iPadOS 17 trở lên): Pomo dùng **Hoạt động trực tiếp** (Live Activity), không cần quyền gì thêm. Nếu không hiện:
+
+1. **Cài đặt** iPad → **Pomo** → bật **Hoạt động trực tiếp**.
+2. **Cài đặt** → **Touch ID & Mật mã** (hoặc **Face ID & Mật mã**) → mục **Cho phép truy cập khi bị khoá** → bật
+   **Hoạt động trực tiếp**.
+
+Không có gì gửi ra ngoài máy: không dùng thông báo đẩy, chỉ Pomo trên iPad cập nhật được dòng này.
+
 ## Tải và cài
 
 Bản cài nằm ở mục **Releases** của repo. Repo private nên phải **đăng nhập GitHub** trên trình duyệt mới tải được.
 
 | Máy | File | Cách cài |
 |---|---|---|
-| **Samsung** | `pomo-…-android.apk` | Mở file vừa tải → máy hỏi "cài app không rõ nguồn" → **Cài đặt** → cho phép nguồn này → **Cài đặt**. Nếu máy bật **Auto Blocker** (Cài đặt → Bảo mật và quyền riêng tư → Auto Blocker) thì tắt tạm khi cài. |
+| **Samsung** | `pomo-…-android.apk` | Mở file vừa tải → máy hỏi "cài app không rõ nguồn" → **Cài đặt** → cho phép nguồn này → **Cài đặt**. Nếu máy bật **Auto Blocker** (Cài đặt → Bảo mật và quyền riêng tư → Auto Blocker) thì tắt tạm khi cài. Play Protect chặn thì xem [ngay dưới](#samsung-play-protect-chặn-cài). |
 | **Windows** | `pomo-…-windows-x64.zip` | Giải nén vào một thư mục, ví dụ `C:\Apps\Pomo` → chạy `pomo.exe`. Windows báo "Windows protected your PC" vì app chưa ký số → **More info** → **Run anyway**. |
 | **iPad** | `pomo-…-ipad-unsigned.ipa` | Cài từ Windows bằng **Sideloadly** + Apple ID miễn phí, ký lại mỗi 7 ngày. Xem [Cài trên iPad](#cài-trên-ipad-miễn-phí) ngay dưới. |
 
-Biết máy đang cài bản nào: **Cài đặt** → cuối trang, ví dụ `Phiên bản 0.5.0+21 · a1b2c3d`.
+Biết máy đang cài bản nào: **Cài đặt** → cuối trang, ví dụ `Phiên bản 0.5.1+22 · a1b2c3d`.
+
+### Samsung: Play Protect chặn cài
+
+Từ v0.5.0 Pomo có dịch vụ Trợ năng (để chặn app). Google Play Protect ở Việt Nam chặn mọi app **không cài từ Play Store** có
+dịch vụ Trợ năng, dù app không làm gì xấu: báo "Đã chặn để bảo vệ bạn" và không cho cài. Cách cài (mỗi lần cài hoặc cập nhật):
+
+1. Mở **Cửa hàng Play** → chạm ảnh đại diện góc trên bên phải → **Play Protect** → biểu tượng ⚙️ góc trên bên phải.
+2. Tắt **Quét ứng dụng bằng Play Protect** → **Tắt**.
+3. Mở file `.apk` vừa tải và cài như bình thường (bản mới cài đè lên bản cũ, dữ liệu giữ nguyên).
+4. **Bật lại ngay** **Quét ứng dụng bằng Play Protect** (bước 1–2, bật công tắc).
+
+Sau này nếu Play Protect báo về Pomo, chọn giữ app (**Bỏ qua** / **Vẫn giữ**), **đừng** chọn Gỡ cài đặt: gỡ là mất dữ liệu.
+Chỉ làm vậy với file `.apk` tải từ mục **Releases** của repo này.
 
 ### Cài trên iPad (miễn phí)
 
@@ -136,9 +183,9 @@ miễn phí khi cài. Không cần máy Mac, không tốn tiền; đổi lại p
 
 **Lấy file `.ipa`**
 
-5. Trên GitHub: tab **Actions** → **Build iPad (unsigned .ipa)** → **Run workflow** (để *Use workflow from* là `main`). Ô *release-tag* gõ `v0.5.0`
+5. Trên GitHub: tab **Actions** → **Build iPad (unsigned .ipa)** → **Run workflow** (để *Use workflow from* là `main`). Ô *release-tag* gõ `v0.5.1`
    để file được đính luôn vào mục **Releases** của bản đó. Chờ khoảng 15–25 phút.
-6. Tải `pomo-0.5.0-…-ipad-unsigned.ipa` ở **Releases** (hoặc trong lần chạy workflow, mục *Artifacts*, giữ 14 ngày).
+6. Tải `pomo-0.5.1-…-ipad-unsigned.ipa` ở **Releases** (hoặc trong lần chạy workflow, mục *Artifacts*, giữ 14 ngày).
 
 **Cài**
 
@@ -152,7 +199,9 @@ miễn phí khi cài. Không cần máy Mac, không tốn tiền; đổi lại p
 - Hết 7 ngày app không mở được nữa (dữ liệu vẫn còn). Cắm iPad, làm lại bước 8 với **cùng file `.ipa`** (hoặc bản mới hơn):
   app được ký lại, dữ liệu giữ nguyên. **Đừng xoá app** trên iPad, xoá là mất dữ liệu.
 - Bản mới: làm bước 5–6 với tag mới rồi bước 8, dữ liệu cũng giữ nguyên.
-- Apple ID miễn phí chỉ ký được tối đa 3 app cùng lúc trên một máy.
+- Apple ID miễn phí chỉ ký được tối đa 3 app cùng lúc trên một máy, và tạo tối đa 10 app ID mỗi 7 ngày. Từ v0.5.1 Pomo có thêm
+  phần **PomoTimer** (đếm giờ trên màn hình khoá), tính là 2 app ID; ký lại cùng app thì không tốn thêm. Sideloadly báo hết lượt
+  thì đợi vài ngày rồi làm lại.
 - Không cắm được iPad: thử cáp hoặc cổng khác, giữ màn hình iPad sáng, cài lại iTunes/iCloud bản web rồi khởi động lại máy.
 
 > **Cập nhật trên Samsung:** bản mới chỉ cài đè được bản cũ khi cùng **khoá ký**.
@@ -166,8 +215,8 @@ miễn phí khi cài. Không cần máy Mac, không tốn tiền; đổi lại p
 | Workflow | Chạy khi | Kết quả |
 |---|---|---|
 | **CI** | Mỗi lần push | Quét secret, kiểm tra code, test, build APK (mở lần chạy → mục *Artifacts*) |
-| **Release** | Bấm tay: tab **Actions** → **Release** → **Run workflow** → gõ phiên bản ghi trong `pubspec.yaml` (bản này: `v0.5.0`). Gõ sai thì workflow dừng và báo số đúng | APK + bản Windows → mục **Releases** |
-| **Build iPad** | Bấm tay, ô *release-tag* gõ tag cần đính (ví dụ `v0.5.0`) | File `.ipa` (máy macOS tốn quota gấp ~10 lần nên không chạy tự động). Cài: [Cài trên iPad](#cài-trên-ipad-miễn-phí) |
+| **Release** | Bấm tay: tab **Actions** → **Release** → **Run workflow** → gõ phiên bản ghi trong `pubspec.yaml` (bản này: `v0.5.1`). Gõ sai thì workflow dừng và báo số đúng | APK + bản Windows → mục **Releases** |
+| **Build iPad** | Bấm tay, ô *release-tag* gõ tag cần đính (ví dụ `v0.5.1`) | File `.ipa` (máy macOS tốn quota gấp ~10 lần nên không chạy tự động). Cài: [Cài trên iPad](#cài-trên-ipad-miễn-phí) |
 | **Create Android release key** | Bấm tay, **chỉ một lần** (các bước ở [SECURITY.md](SECURITY.md)) | Tạo khoá ký Android, lưu vào secret, kèm bản sao lưu mã hoá cho bạn giữ |
 
 ## Cấu trúc
@@ -178,8 +227,9 @@ miễn phí khi cài. Không cần máy Mac, không tốn tiền; đổi lại p
 | `test/` | Test chạy trong CI |
 | `test_preview/` | Vẽ ảnh chụp màn hình cho `docs/screenshots/` và ảnh gốc của icon |
 | `tool/` | Script: tạo icon, kiểm tra quyền Android |
-| `android/…/kotlin/` | Thông báo Android: đếm ngược + báo hết giờ (`PomoNotifier.kt`); chặn app: dịch vụ Trợ năng (`PomoBlockerService.kt`), màn chặn (`BlockActivity.kt`), cấu hình ở `res/xml/pomo_blocker.xml` |
-| `ios/Runner/AppDelegate.swift` | Thông báo iPad |
+| `android/…/kotlin/` | Thông báo Android: đếm ngược trên màn hình khoá + báo hết giờ (`PomoNotifier.kt`); chặn app: dịch vụ Trợ năng (`PomoBlockerService.kt`), app luôn cho phép (`AlwaysAllowed.kt`), màn chặn (`BlockActivity.kt`), cấu hình ở `res/xml/pomo_blocker.xml` |
+| `ios/Runner/` | Thông báo iPad (`AppDelegate.swift`), bật và cập nhật đếm giờ trên màn hình khoá (`LockScreenCountdown.swift`) |
+| `ios/PomoTimer/` | Phần mở rộng vẽ đếm giờ trên màn hình khoá iPad (Live Activity) |
 | `android/`, `ios/`, `windows/` | Phần riêng từng nền tảng |
 | `docs/` | Kế hoạch, thiết kế, ảnh tham khảo |
 | `.github/` | CI, Dependabot |

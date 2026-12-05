@@ -153,6 +153,9 @@ Riêng Samsung:
   Authenticator. App ngân hàng thì không tự nhận ra được; chúng không nằm trong gợi ý và chỉ bị chặn khi tự chọn.
 - Đang tạm dừng (gián đoạn) vẫn chặn: tạm dừng không phải giờ nghỉ.
 - Chưa làm: nút bật Không làm phiền khi tập trung, chặn trên iPad (Screen Time API cần tài khoản Apple Developer).
+- **v0.5.1**: dịch vụ chặn tự kiểm tra lại danh sách luôn cho phép (không tin danh sách đã lưu), quên phiên ngay khi hết.
+  Play Protect (Việt Nam, từ cuối 2024) chặn cài mọi app ngoài CH Play có dịch vụ Trợ năng: đã chọn giữ Trợ năng và tắt quét
+  tạm thời lúc cài (README "Play Protect chặn cài"), thay vì bỏ chặn app trên Samsung.
 
 ---
 
@@ -260,5 +263,8 @@ Vd buổi W1 · Part 5+6, nếu chọn 1×20m + 1×15m + 2×20m: 4 cycle, 75 ph�
 6. ✅ Phase 1b (v0.3.0, sửa theo góp ý ở v0.3.1).
 7. ✅ Phase 1c (v0.4.0): tạm dừng do làm phiền, tự chạy tiếp, giờ bắt đầu ngày.
 8. ✅ Phase 2 (v0.5.0): chặn app trên Samsung (Trợ năng) và Windows, nhắc bật Tập trung trên iPad.
-9. Tiếp theo: Phase 3, Notion Schedule. Bạn cần tạo integration Notion cho từng máy (app sẽ hướng dẫn); từ đây app mới có
+9. ✅ v0.5.1: đếm giờ trên màn hình khoá (Samsung: thông báo im lặng hiện trên màn hình khoá, Live Update trên Android 16;
+   iPad: Hoạt động trực tiếp, iPadOS 17+), thông báo không ghi tên task, **Cỡ giao diện** (Tự động to hơn trên iPad),
+   chặn app chắc hơn, hướng dẫn cài khi Play Protect chặn.
+10. Tiếp theo: Phase 3, Notion Schedule. Bạn cần tạo integration Notion cho từng máy (app sẽ hướng dẫn); từ đây app mới có
    quyền Internet, chỉ tới `api.notion.com`.

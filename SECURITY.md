@@ -10,9 +10,12 @@
    CI đọc bản APK: nếu app xin quyền nào ngoài danh sách
    [`tool/allowed_android_permissions.txt`](tool/allowed_android_permissions.txt) thì build báo lỗi.
    Thêm một dòng vào danh sách đó là một quyết định bảo mật, phải ghi lý do trong commit.
-   Hiện app chỉ xin: **thông báo** (`POST_NOTIFICATIONS`) và **báo thức đúng giờ**
-   (`USE_EXACT_ALARM`, và `SCHEDULE_EXACT_ALARM` chỉ cho Android 12) để báo hết giờ khi app đóng.
-   Màn hình khoá chỉ hiện đồng hồ đếm ngược, không hiện tên task.
+   Hiện app chỉ xin: **thông báo** (`POST_NOTIFICATIONS`), **báo thức đúng giờ**
+   (`USE_EXACT_ALARM`, và `SCHEDULE_EXACT_ALARM` chỉ cho Android 12) để báo hết giờ khi app đóng, và từ v0.5.1
+   `POST_PROMOTED_NOTIFICATIONS` để Android 16 hiện đếm ngược thành Live Update (chỉ là cách hiển thị, không thêm khả năng nào).
+   **Màn hình khoá**: đếm ngược và mọi thông báo của Pomo (Samsung), Hoạt động trực tiếp (iPad) chỉ ghi "Đang tập trung",
+   "Nghỉ ngắn", số cycle và giờ; **không có tên task** hay nội dung nào khác. Test trong CI kiểm tra từng chữ app gửi vào
+   thông báo. Hoạt động trực tiếp trên iPad không xin push token: chỉ app trên máy cập nhật được, không có gì gửi ra ngoài.
    **Từ Phase 3** (sync với Notion) mới thêm quyền Internet, và chỉ dùng cho **api.notion.com** qua HTTPS:
    code có danh sách địa chỉ được phép (gọi địa chỉ khác là bị chặn) và CI kiểm tra không có địa chỉ mạng nào khác trong code.
    Android chỉ có quyền Internet kiểu bật/tắt, không giới hạn được theo địa chỉ, nên lớp giới hạn này nằm trong code của repo.
@@ -32,10 +35,16 @@
      không đọc phím gõ. Không cần thêm quyền Android nào (kiểm tra quyền trong CI vẫn chạy như cũ), không dùng
      `QUERY_ALL_PACKAGES`: danh sách app để chọn chỉ gồm app có biểu tượng ở màn hình chính.
      Danh sách chặn và phiên đang chặn (tên gói, tên task, giờ kết thúc) nằm trong bộ nhớ riêng của app, không có lịch sử
-     app đã mở. Màn chặn là một màn của chính Pomo, không xuất ra cho app khác gọi.
+     app đã mở; phiên hết là xoá ngay tên task và danh sách của phiên. Màn chặn là một màn của chính Pomo, không xuất ra
+     cho app khác gọi. Danh sách **luôn cho phép** (Điện thoại, cuộc gọi khẩn cấp, Tin nhắn, màn hình chính, bàn phím,
+     Cài đặt, app xác thực…) được chính dịch vụ kiểm tra lại trước khi che, nên dù danh sách chặn có gì cũng không che được
+     cuộc gọi hay màn hình chính.
+   - **Play Protect** chặn cài mọi app ngoài Play Store có dịch vụ Trợ năng. Chỉ tắt **Quét ứng dụng bằng Play Protect**
+     trong lúc cài file `.apk` tải từ mục Releases của repo này, cài xong bật lại ngay (các bước trong README).
    - **Windows**: chỉ khi đang chặn, vài lần mỗi giây Pomo hỏi Windows cửa sổ đang ở trên cùng thuộc chương trình nào
      (tên file `.exe`) và tiêu đề của nó; khớp danh sách thì thu nhỏ cửa sổ đó. Không chụp màn hình, không đọc phím,
      không cài hook vào chương trình khác, không cần quyền Administrator. Tiêu đề cửa sổ chỉ được so trong bộ nhớ, không lưu.
+     Thu nhỏ cửa sổ không chờ chương trình kia trả lời, nên chương trình bị treo không làm Pomo treo theo.
    - **iPad**: không chặn (Apple không cho), chỉ nhắc bật Tập trung (Focus).
 7. **Notion** (từ Phase 3): mỗi máy một integration token riêng, quyền tối thiểu, chỉ kết nối database Schedule.
    Token chỉ lưu trong kho khoá của máy, không bao giờ nằm trong repo hay file.

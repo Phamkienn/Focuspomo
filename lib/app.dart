@@ -5,6 +5,7 @@ import 'data/pomo_database.dart';
 import 'features/home/home_shell.dart';
 import 'features/startup/startup_screens.dart';
 import 'theme/pomo_theme.dart';
+import 'widgets/ui_scale.dart';
 
 class PomoApp extends StatefulWidget {
   const PomoApp({super.key, this.services});
@@ -59,7 +60,7 @@ class _PomoAppState extends State<PomoApp> {
     _services = services..settings.addListener(_onSettings);
   }
 
-  /// The theme follows the Settings screen.
+  /// The theme and the interface size follow the Settings screen.
   void _onSettings() => setState(() {});
 
   @override
@@ -80,10 +81,17 @@ class _PomoAppState extends State<PomoApp> {
       theme: PomoTheme.light(),
       darkTheme: PomoTheme.dark(),
       themeMode: services?.settings.value.themeMode ?? ThemeMode.system,
-      // Above the Navigator, so sheets and pushed pages can reach it too.
+      // Above the Navigator, so sheets and pushed pages can reach it and
+      // grow with the interface size too.
       builder: (context, child) => services == null
           ? child!
-          : AppScope(services: services, child: child!),
+          : AppScope(
+              services: services,
+              child: UiScale(
+                percent: services.settings.value.uiScale,
+                child: child!,
+              ),
+            ),
       home: services != null
           ? const HomeShell()
           : error != null

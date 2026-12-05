@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pomo/app.dart';
 import 'package:pomo/app_services.dart';
 import 'package:pomo/domain/timer_engine.dart';
+import 'package:pomo/features/home/home_shell.dart';
 import 'package:pomo/features/settings/settings_controller.dart';
 import 'package:pomo/features/settings/settings_screen.dart';
 import 'package:pomo/theme/pomo_theme.dart';
@@ -20,8 +21,11 @@ void main() {
 
   setUp(() => device = TestDevice());
 
-  Future<AppServices> launch(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(360, 780) * 3;
+  Future<AppServices> launch(
+    WidgetTester tester, {
+    Size size = const Size(360, 780),
+  }) async {
+    tester.view.physicalSize = size * 3;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     final opened = services = await device.open();
@@ -114,6 +118,50 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('the interface is larger on an iPad, and can be resized', (
+    tester,
+  ) async {
+    Size laidOut() => MediaQuery.sizeOf(tester.element(find.byType(HomeShell)));
+
+    final app = await launch(tester, size: const Size(820, 1180));
+    expect(laidOut().width, closeTo(820 / 1.3, 0.01));
+    await openSettings(tester);
+    await reveal(tester, find.text('Cỡ giao diện'));
+    expect(
+      find.text('Đang là 130% trên máy này (máy tính bảng to hơn)'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Cỡ giao diện'));
+    await settle(tester);
+    await tester.tap(find.text('100%').last);
+    await settle(tester);
+    expect(app.settings.value.uiScale, 100);
+    expect(laidOut(), const Size(820, 1180));
+    // Still on Settings: changing the size keeps the screens as they were.
+    expect(find.text('Cỡ giao diện'), findsOneWidget);
+
+    await close(tester);
+    final again = await launch(tester, size: const Size(820, 1180));
+    expect(again.settings.value.uiScale, 100);
+    expect(laidOut(), const Size(820, 1180));
+    await close(tester);
+  });
+
+  testWidgets('a phone has no room for a larger interface', (tester) async {
+    final app = await launch(tester);
+    app.settings.update((s) => s.copyWith(uiScale: 150));
+    await settle(tester);
+    expect(
+      MediaQuery.sizeOf(tester.element(find.byType(HomeShell))),
+      const Size(360, 780),
+    );
+    await openSettings(tester);
+    await reveal(tester, find.text('Cỡ giao diện'));
+    expect(find.text('Màn hình này chỉ đủ chỗ đến 100%'), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('sound and vibration switches reach the alerts', (tester) async {
     final app = await launch(tester);
     await openSettings(tester);
@@ -202,6 +250,7 @@ void main() {
     await settle(tester);
     expect(app.timer.rules.pauseMinutes, 10);
 
+    await reveal(tester, find.text('Tự chạy tiếp'));
     await tester.tap(find.text('Tự chạy tiếp'));
     await settle(tester);
     expect(app.timer.rules.autoContinue, isTrue);
@@ -246,6 +295,7 @@ void main() {
         pauseMinutes: 10,
         autoContinue: true,
         dayStartHour: 4,
+        uiScale: 130,
       );
       expect(AppSettings.fromJson(s.toJson()), s);
       expect(
@@ -265,6 +315,7 @@ void main() {
           'pauseMinutes': -1,
           'autoContinue': 'on',
           'dayStartHour': 12,
+          'uiScale': 175,
         }),
         const AppSettings(),
       );

@@ -7,6 +7,7 @@ import '../../theme/pomo_theme.dart';
 import '../../widgets/grouped.dart';
 import '../../widgets/pill_segments.dart';
 import '../../widgets/round_icon_button.dart';
+import '../../widgets/ui_scale.dart';
 import '../blocker/block_list_screen.dart';
 import '../blocker/blocker_setup_sheet.dart';
 import '../tasks/task_picker_sheet.dart';
@@ -42,6 +43,24 @@ class SettingsScreen extends StatelessWidget {
     for (final h in AppSettings.dayStartChoices) h: '$h:00',
   };
 
+  static final uiScales = {
+    for (final p in UiScaleData.choices) p: p == 0 ? 'Tự động' : '$p%',
+  };
+
+  /// Under "Cỡ giao diện": what "Tự động" gives here, or why a size is
+  /// smaller than chosen.
+  static String uiScaleNote(int percent, UiScaleData scale) {
+    if (percent == 0) {
+      return 'Đang là ${UiScaleData.percentText(scale.auto)} trên máy này '
+          '(máy tính bảng to hơn)';
+    }
+    if (percent / 100 > scale.max) {
+      return 'Màn hình này chỉ đủ chỗ đến '
+          '${UiScaleData.percentText(scale.max)}';
+    }
+    return 'Chữ, nút và khoảng cách to lên cùng nhau';
+  }
+
   @override
   Widget build(BuildContext context) {
     final services = AppScope.of(context);
@@ -75,18 +94,34 @@ class SettingsScreen extends StatelessWidget {
                         children: [
                           const GroupTitle('Giao diện'),
                           GroupCard(
-                            padding: const EdgeInsets.all(10),
                             children: [
-                              PillSegments<ThemeMode>(
-                                expanded: true,
-                                segments: const {
-                                  ThemeMode.system: 'Tự động',
-                                  ThemeMode.light: 'Sáng',
-                                  ThemeMode.dark: 'Tối',
-                                },
-                                selected: s.themeMode,
-                                onChanged: (mode) =>
-                                    update((s) => s.copyWith(themeMode: mode)),
+                              Padding(
+                                padding: const EdgeInsets.all(10),
+                                child: PillSegments<ThemeMode>(
+                                  expanded: true,
+                                  segments: const {
+                                    ThemeMode.system: 'Tự động',
+                                    ThemeMode.light: 'Sáng',
+                                    ThemeMode.dark: 'Tối',
+                                  },
+                                  selected: s.themeMode,
+                                  onChanged: (mode) => update(
+                                    (s) => s.copyWith(themeMode: mode),
+                                  ),
+                                ),
+                              ),
+                              _ChoiceRow<int>(
+                                icon: Icons.format_size_rounded,
+                                title: 'Cỡ giao diện',
+                                subtitle: uiScaleNote(
+                                  s.uiScale,
+                                  UiScale.of(context),
+                                ),
+                                tooltip: 'Chọn cỡ giao diện',
+                                choices: uiScales,
+                                value: s.uiScale,
+                                onChanged: (p) =>
+                                    update((s) => s.copyWith(uiScale: p)),
                               ),
                             ],
                           ),

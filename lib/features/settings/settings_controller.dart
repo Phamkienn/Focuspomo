@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/kv_store.dart';
 import '../../domain/timer_engine.dart';
 import '../../services/timer_alerts.dart';
+import '../../widgets/ui_scale.dart';
 
 /// The user's choices on the Settings screen.
 @immutable
@@ -20,6 +21,7 @@ class AppSettings {
     this.strictBlock = false,
     this.blockInBreaks = false,
     this.focusReminder = true,
+    this.uiScale = 0,
   });
 
   /// Choices offered on the Settings screen.
@@ -64,6 +66,10 @@ class AppSettings {
   /// iPad (no blocker): a reminder to turn on the iPad's own Focus.
   final bool focusReminder;
 
+  /// "Cỡ giao diện" in percent, one of [UiScaleData.choices]; 0: automatic
+  /// (larger on tablets such as the iPad).
+  final int uiScale;
+
   TimerRules get timerRules => TimerRules(
     maxPauses: maxPauses,
     pauseMinutes: pauseMinutes,
@@ -83,6 +89,7 @@ class AppSettings {
     bool? strictBlock,
     bool? blockInBreaks,
     bool? focusReminder,
+    int? uiScale,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -97,6 +104,7 @@ class AppSettings {
       strictBlock: strictBlock ?? this.strictBlock,
       blockInBreaks: blockInBreaks ?? this.blockInBreaks,
       focusReminder: focusReminder ?? this.focusReminder,
+      uiScale: uiScale ?? this.uiScale,
     );
   }
 
@@ -114,6 +122,7 @@ class AppSettings {
     'strictBlock': strictBlock,
     'blockInBreaks': blockInBreaks,
     'focusReminder': focusReminder,
+    'uiScale': uiScale,
   };
 
   /// Defaults for anything missing or not understood.
@@ -142,6 +151,7 @@ class AppSettings {
       strictBlock: flag('strictBlock', otherwise: false),
       blockInBreaks: flag('blockInBreaks', otherwise: false),
       focusReminder: flag('focusReminder'),
+      uiScale: choice('uiScale', UiScaleData.choices, 0),
     );
   }
 
@@ -159,7 +169,8 @@ class AppSettings {
       other.dayStartHour == dayStartHour &&
       other.strictBlock == strictBlock &&
       other.blockInBreaks == blockInBreaks &&
-      other.focusReminder == focusReminder;
+      other.focusReminder == focusReminder &&
+      other.uiScale == uiScale;
 
   @override
   int get hashCode => Object.hash(
@@ -175,6 +186,7 @@ class AppSettings {
     strictBlock,
     blockInBreaks,
     focusReminder,
+    uiScale,
   );
 }
 

@@ -32,6 +32,15 @@ jobs:
           --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER"
           --dart-define=APP_VERSION="$APP_VERSION"
           --dart-define=GIT_SHA="$SHORT_SHA"
+      - name: Check the lock-screen countdown is inside
+        run: |
+          app=build/ios/iphoneos/Runner.app
+          test -d "$app/PlugIns/PomoTimer.appex"
+          plutil -p "$app/PlugIns/PomoTimer.appex/Info.plist" \
+            | grep -E 'CFBundleIdentifier|CFBundleShortVersionString|NSExtensionPointIdentifier'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$app/Info.plist")" = true
+          # Weakly linked: the app still opens on iOS 15, where ActivityKit does not exist.
+          otool -l "$app/Runner" | grep -A2 LC_LOAD_WEAK_DYLIB | grep -q ActivityKit.framework
       - name: Package .ipa
         run: |
           mkdir -p ipa/Payload
