@@ -25,15 +25,27 @@
    bạn chọn "Bắt đầu lại" thì file cũ được cất sang bên (vẫn mã hoá).
    Android tắt sao lưu lên cloud (`allowBackup=false` + `data_extraction_rules.xml`).
    Test trong CI kiểm tra: file không đọc được khi thiếu khoá, khoá sai bị từ chối, không có chữ nào lộ ra trong file.
-6. **Notion** (từ Phase 3): mỗi máy một integration token riêng, quyền tối thiểu, chỉ kết nối database Schedule.
+6. **Chặn app** (từ Phase 2) **không đọc nội dung màn hình** và không gửi gì đi đâu.
+   - **Samsung**: một dịch vụ Trợ năng chỉ nhận sự kiện "cửa sổ đổi" (`typeWindowStateChanged`) và chỉ dùng **tên gói
+     của app vừa mở** để so với danh sách chặn. Cấu hình `res/xml/pomo_blocker.xml` khai báo
+     `canRetrieveWindowContent=false` (hệ thống không cho đọc chữ hay nút trên màn hình), không thực hiện cử chỉ,
+     không đọc phím gõ. Không cần thêm quyền Android nào (kiểm tra quyền trong CI vẫn chạy như cũ), không dùng
+     `QUERY_ALL_PACKAGES`: danh sách app để chọn chỉ gồm app có biểu tượng ở màn hình chính.
+     Danh sách chặn và phiên đang chặn (tên gói, tên task, giờ kết thúc) nằm trong bộ nhớ riêng của app, không có lịch sử
+     app đã mở. Màn chặn là một màn của chính Pomo, không xuất ra cho app khác gọi.
+   - **Windows**: chỉ khi đang chặn, vài lần mỗi giây Pomo hỏi Windows cửa sổ đang ở trên cùng thuộc chương trình nào
+     (tên file `.exe`) và tiêu đề của nó; khớp danh sách thì thu nhỏ cửa sổ đó. Không chụp màn hình, không đọc phím,
+     không cài hook vào chương trình khác, không cần quyền Administrator. Tiêu đề cửa sổ chỉ được so trong bộ nhớ, không lưu.
+   - **iPad**: không chặn (Apple không cho), chỉ nhắc bật Tập trung (Focus).
+7. **Notion** (từ Phase 3): mỗi máy một integration token riêng, quyền tối thiểu, chỉ kết nối database Schedule.
    Token chỉ lưu trong kho khoá của máy, không bao giờ nằm trong repo hay file.
    App chỉ nói chuyện qua HTTPS với `api.notion.com`.
-7. **Chuỗi cung ứng:**
+8. **Chuỗi cung ứng:**
    - `pubspec.lock` phải khớp và đúng hash (`flutter pub get --enforce-lockfile`).
    - GitHub Actions ghim theo commit SHA và chỉ dùng action của chính GitHub (`actions/*`).
    - Flutter tải thẳng từ repo chính thức `flutter/flutter`, không qua action bên thứ ba.
    - Dependabot mở PR cập nhật hằng tuần.
-8. **Quyền của CI tối thiểu:** mặc định `permissions: {}`. Chỉ bước đăng bản release có quyền ghi.
+9. **Quyền của CI tối thiểu:** mặc định `permissions: {}`. Chỉ bước đăng bản release có quyền ghi.
 
 ## Khoá ký Android (làm một lần, trước khi dùng hằng ngày)
 

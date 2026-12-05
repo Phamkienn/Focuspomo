@@ -14,8 +14,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pomo/app.dart';
 import 'package:pomo/app_services.dart';
 import 'package:pomo/core/clock.dart';
+import 'package:pomo/domain/block_list.dart';
 import 'package:pomo/domain/focus_session.dart';
 import 'package:pomo/domain/task.dart';
+import 'package:pomo/features/blocker/block_list_screen.dart';
+import 'package:pomo/features/settings/settings_screen.dart';
+import 'package:pomo/services/app_blocker.dart';
 import 'package:pomo/theme/tokens.dart';
 
 import '../test/support/test_app.dart';
@@ -139,6 +143,65 @@ void main() {
     await tester.pump(const Duration(seconds: 48));
     await tester.pump(const Duration(milliseconds: 400));
     await shoot('phone-paused');
+    await close(tester, services);
+  });
+
+  // The app blocker: the block list and a strict focus that blocks.
+  testWidgets('screenshot phone blocker', (tester) async {
+    tester.view.physicalSize = const Size(384, 832) * 3;
+    tester.view.devicePixelRatio = 3;
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    final device = TestDevice();
+    device.blocker.installed = const [
+      PickableApp(id: 'com.zhiliaoapp.musically', label: 'TikTok'),
+      PickableApp(id: 'com.google.android.youtube', label: 'YouTube'),
+      PickableApp(id: 'com.facebook.katana', label: 'Facebook'),
+      PickableApp(id: 'com.instagram.android', label: 'Instagram'),
+      PickableApp(id: 'com.android.chrome', label: 'Chrome'),
+      PickableApp(id: 'com.samsung.android.app.notes', label: 'Samsung Notes'),
+      PickableApp(id: 'com.spotify.music', label: 'Spotify'),
+      PickableApp(id: 'com.zing.zalo', label: 'Zalo'),
+    ];
+    final services = await device.open();
+    services.blocker.setList(
+      const BlockList()
+          .withApp(BlockedApp(id: 'com.zhiliaoapp.musically', label: 'TikTok'))
+          .withApp(
+            BlockedApp(id: 'com.google.android.youtube', label: 'YouTube'),
+          ),
+    );
+    services.settings.update((s) => s.copyWith(strictBlock: true));
+    await tester.pumpWidget(PomoApp(services: services));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.byTooltip('Cài đặt'));
+    await frames(tester, 800);
+    final list = find.text('Danh sách chặn');
+    await tester.scrollUntilVisible(
+      list,
+      120,
+      scrollable: find
+          .descendant(
+            of: find.byType(SettingsScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.tap(list);
+    await frames(tester, 800);
+    await shoot('phone-block-list');
+    Navigator.of(tester.element(find.byType(BlockListScreen))).pop();
+    await frames(tester, 600);
+    await tester.tap(find.byTooltip('Về đồng hồ'));
+    await frames(tester, 800);
+
+    await tester.tap(find.text('Bắt đầu'));
+    await tester.pump();
+    await tester.pump(const Duration(minutes: 7, seconds: 12));
+    await tester.pump(const Duration(milliseconds: 400));
+    await shoot('phone-blocking');
     await close(tester, services);
   });
 

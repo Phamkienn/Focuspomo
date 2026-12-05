@@ -8,6 +8,8 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
   <img src="docs/screenshots/phone-ruler.png" width="160" alt="Thước chỉnh thời gian tập trung">
   <img src="docs/screenshots/phone-focus.png" width="160" alt="Đang tập trung">
   <img src="docs/screenshots/phone-paused.png" width="160" alt="Tạm dừng khi bị gián đoạn">
+  <img src="docs/screenshots/phone-blocking.png" width="160" alt="Đang chặn app ở chế độ nghiêm ngặt">
+  <img src="docs/screenshots/phone-block-list.png" width="160" alt="Danh sách chặn app">
   <img src="docs/screenshots/phone-summary.png" width="160" alt="Thống kê">
   <img src="docs/screenshots/phone-calendar.png" width="160" alt="Lịch các phiên">
   <img src="docs/screenshots/phone-settings.png" width="160" alt="Cài đặt">
@@ -31,7 +33,7 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
     Các phiên liền nhau của cùng một task (nghỉ giữa không quá 15 phút) gộp thành **một khối**, giờ nghỉ là vạch nhạt
     hơn; bấm khối để chọn phiên cần sửa (v0.3.1).
   - **Cài đặt**: sáng/tối, âm thanh, rung, cà chua lăn theo độ nghiêng, tuần bắt đầu từ Thứ Hai hay Chủ Nhật.
-- **Phase 1c** ✅ (v0.4.0, bản này):
+- **Phase 1c** ✅ (v0.4.0):
   - **Tạm dừng khi bị gián đoạn**: đang tập trung có nút **Tạm dừng**. Mặc định tối đa 2 lần mỗi cycle, mỗi lần 5 phút;
     hết 5 phút thì đồng hồ tự chạy tiếp và báo cho bạn. Tạm dừng không làm cà chua buồn; phiên ghi lại số lần và số phút
     tạm dừng (xem trong Lịch). Chế độ thi thì không có tạm dừng. Thông báo hiện "tạm dừng", giờ báo hết giờ dời theo.
@@ -39,7 +41,21 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
   - **Ngày mới bắt đầu lúc** (0:00 sẵn, chọn được đến 6:00): thức khuya thì phiên lúc 1–2 giờ sáng vẫn tính cho hôm trước
     trong Thống kê, Lịch, chuỗi ngày và đống cà chua.
   - Các lựa chọn này nằm trong **Cài đặt** → **Tập trung** và **Ngày & tuần**.
-- **Phase 2** (tiếp theo, v0.5): App Blocker, Samsung trước rồi Windows.
+- **Phase 2** ✅ (v0.5.0, bản này): **Chặn app khi tập trung**.
+  - **Samsung**: mở app trong danh sách chặn (TikTok, YouTube…) lúc đang tập trung thì Pomo che app đó bằng màn hình chặn:
+    cà chua của app, thời gian còn lại, nút **Quay lại tập trung**. Vẫn chặn khi Pomo đang đóng, đến hết phiên.
+    Cần bật quyền một lần: xem [Bật chặn app trên Samsung](#bật-chặn-app-trên-samsung).
+  - **Windows**: chương trình trong danh sách (Discord, Steam, game…) hoặc cửa sổ có **từ khoá trong tiêu đề**
+    (ví dụ tab "YouTube" trong Chrome) bị thu xuống thanh tác vụ, Pomo hiện lên với dòng "Đã chặn …". Chỉ chặn khi Pomo đang mở
+    (thu nhỏ cũng được).
+  - **iPad**: Apple không cho app chặn app khác. Bấm Bắt đầu thì Pomo nhắc bật **Tập trung (Focus)** của iPad (tắt nhắc được).
+  - **Một danh sách chặn cho mỗi máy**, dùng chung cho mọi task; task nào không cần chặn (ví dụ "Thư giãn") thì tắt
+    **Chặn app khi tập trung** trong màn sửa task.
+  - **Chặn cả lúc nghỉ** (tắt sẵn) và **Nghiêm ngặt** (tắt sẵn): khi đang chặn thì phải **giữ 10 giây** mới dừng được,
+    không sửa được danh sách, không tắt được hai công tắc này cho đến hết phiên.
+  - Không bao giờ chặn: Điện thoại, Tin nhắn, bàn phím, màn hình chính, Cài đặt, Google Maps, app xác thực 2 bước
+    (Samsung); Explorer, Task Manager, màn hình khoá (Windows). App ngân hàng không có trong gợi ý, chỉ bị chặn nếu bạn tự chọn.
+- **Phase 3** (tiếp theo): kết nối Notion Schedule. Từ đây app mới có Internet, và chỉ tới `api.notion.com`.
 - Lộ trình đầy đủ: [docs/PLAN.md](docs/PLAN.md) mục 7. Thiết kế: [docs/design/DESIGN_REFERENCE.md](docs/design/DESIGN_REFERENCE.md).
 
 ## Cách dùng nhanh
@@ -53,6 +69,9 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
 | Bị gọi, có người hỏi | Bấm **Tạm dừng**, xong việc bấm **Tiếp tục**. Quên thì sau 5 phút đồng hồ tự chạy tiếp |
 | Hết giờ tập trung | **Nghỉ** (ngắn/dài tuỳ cycle), **+5 phút**, hoặc **Bỏ qua nghỉ** để vào cycle tiếp ngay. Bật **Tự chạy tiếp** trong Cài đặt thì khỏi bấm |
 | Hay thức khuya | **Cài đặt** → **Ngày mới bắt đầu lúc** → ví dụ `4:00` |
+| Chặn app khi tập trung | **Cài đặt** → **Chặn app** → **Danh sách chặn** → tích các app. Samsung cần bật quyền một lần (**Quyền chặn app**) |
+| Không chặn cho một task | Sửa task → tắt **Chặn app khi tập trung** |
+| Không cho mình bỏ cuộc giữa chừng | **Cài đặt** → **Chặn app** → bật **Nghiêm ngặt**: dừng phải giữ 10 giây |
 | Làm lại từ cycle 1 | Ở màn chờ, bấm **Về cycle 1** |
 | Xem thống kê | Vuốt **lên** trên đồng hồ (hoặc nút biểu đồ). Vuốt **xuống** hoặc nút ⌄ để quay lại |
 | Xem, thêm, sửa phiên | Vuốt **sang trái** (hoặc nút lịch). **+** thêm phiên quên bấm giờ; bấm vào một khối để sửa hoặc xoá (khối gộp nhiều phiên thì chọn phiên trong danh sách) |
@@ -60,6 +79,30 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
 | Đẩy đống cà chua | Chạm vào đống, hoặc nghiêng/lật máy (Samsung, iPad). Máy nằm phẳng thì cà chua nằm dưới đáy |
 
 Đang tập trung thì không vuốt sang màn khác được, để khỏi lỡ tay. Nút Back của Samsung luôn đưa về đồng hồ.
+
+### Bật chặn app trên Samsung
+
+Làm một lần. Trong app: **Cài đặt** → **Chặn app** → **Quyền chặn app**, màn hướng dẫn có nút mở thẳng từng chỗ cần vào
+và hiện trạng thái **Đã bật** khi xong.
+
+1. **Bật dịch vụ Trợ năng**: bấm **Mở Trợ năng** → **Ứng dụng đã cài đặt** (máy cũ: **Dịch vụ đã cài đặt**) →
+   **Pomo: chặn app khi tập trung** → bật → **Cho phép**.
+2. Nếu công tắc bị mờ và báo **Cài đặt bị hạn chế** (Android 13 trở lên chặn quyền này với app không cài từ Play Store):
+   bấm **Mở thông tin ứng dụng** → nút **⋮** góc trên bên phải → **Cho phép cài đặt bị hạn chế** → xác nhận, rồi làm lại bước 1.
+3. **Để Samsung không tắt Pomo**: Thông tin ứng dụng → **Pin** → **Không hạn chế**. Nếu Pomo nằm trong **Ứng dụng ngủ**
+   thì bỏ ra, thêm vào **Ứng dụng không bao giờ ngủ** (Chăm sóc thiết bị → Pin → Giới hạn sử dụng nền). Tên mục có thể hơi khác
+   tuỳ bản One UI.
+
+Pomo chỉ biết **tên app vừa mở** để so với danh sách: không đọc nội dung màn hình, không lưu lịch sử app, không có quyền
+Internet. Samsung vẫn hiện cảnh báo chung "app này có thể đọc màn hình" cho mọi dịch vụ Trợ năng; Pomo đã khai báo với hệ
+thống là **không** lấy nội dung cửa sổ (chi tiết: [SECURITY.md](SECURITY.md)).
+
+**Giới hạn cần biết**
+
+- Blocker giúp chặn phản xạ mở app, không phải nhà tù: tắt dịch vụ Trợ năng, buộc dừng hay gỡ Pomo thì vẫn thoát được.
+- App bị chặn mà **đang mở sẵn** lúc bấm Bắt đầu thì chỉ bị che từ lần mở hoặc chuyển app tiếp theo.
+- Bật **Tự chạy tiếp** mà Pomo đang đóng: cycle sau tự bắt đầu nhưng chỉ được chặn từ lúc bạn mở lại Pomo.
+- Windows: chỉ chặn khi Pomo đang mở; chương trình chạy bằng quyền Administrator thì Windows không cho Pomo thu nhỏ.
 
 Lần đầu bấm **Bắt đầu**, Samsung và iPad hỏi quyền thông báo: chọn **Cho phép** để được báo khi hết giờ lúc app đang đóng.
 Windows chưa có thông báo khi app đóng; khi app đang mở (kể cả thu nhỏ) thì phát âm báo.
@@ -74,7 +117,7 @@ Bản cài nằm ở mục **Releases** của repo. Repo private nên phải **�
 | **Windows** | `pomo-…-windows-x64.zip` | Giải nén vào một thư mục, ví dụ `C:\Apps\Pomo` → chạy `pomo.exe`. Windows báo "Windows protected your PC" vì app chưa ký số → **More info** → **Run anyway**. |
 | **iPad** | `pomo-…-ipad-unsigned.ipa` | Cài từ Windows bằng **Sideloadly** + Apple ID miễn phí, ký lại mỗi 7 ngày. Xem [Cài trên iPad](#cài-trên-ipad-miễn-phí) ngay dưới. |
 
-Biết máy đang cài bản nào: **Cài đặt** → cuối trang, ví dụ `Phiên bản 0.4.0+20 · a1b2c3d`.
+Biết máy đang cài bản nào: **Cài đặt** → cuối trang, ví dụ `Phiên bản 0.5.0+21 · a1b2c3d`.
 
 ### Cài trên iPad (miễn phí)
 
@@ -93,9 +136,9 @@ miễn phí khi cài. Không cần máy Mac, không tốn tiền; đổi lại p
 
 **Lấy file `.ipa`**
 
-5. Trên GitHub: tab **Actions** → **Build iPad (unsigned .ipa)** → **Run workflow** (để *Use workflow from* là `main`). Ô *release-tag* gõ `v0.4.0`
+5. Trên GitHub: tab **Actions** → **Build iPad (unsigned .ipa)** → **Run workflow** (để *Use workflow from* là `main`). Ô *release-tag* gõ `v0.5.0`
    để file được đính luôn vào mục **Releases** của bản đó. Chờ khoảng 15–25 phút.
-6. Tải `pomo-0.4.0-…-ipad-unsigned.ipa` ở **Releases** (hoặc trong lần chạy workflow, mục *Artifacts*, giữ 14 ngày).
+6. Tải `pomo-0.5.0-…-ipad-unsigned.ipa` ở **Releases** (hoặc trong lần chạy workflow, mục *Artifacts*, giữ 14 ngày).
 
 **Cài**
 
@@ -123,19 +166,19 @@ miễn phí khi cài. Không cần máy Mac, không tốn tiền; đổi lại p
 | Workflow | Chạy khi | Kết quả |
 |---|---|---|
 | **CI** | Mỗi lần push | Quét secret, kiểm tra code, test, build APK (mở lần chạy → mục *Artifacts*) |
-| **Release** | Bấm tay: tab **Actions** → **Release** → **Run workflow** → gõ phiên bản ghi trong `pubspec.yaml` (bản này: `v0.4.0`). Gõ sai thì workflow dừng và báo số đúng | APK + bản Windows → mục **Releases** |
-| **Build iPad** | Bấm tay, ô *release-tag* gõ tag cần đính (ví dụ `v0.4.0`) | File `.ipa` (máy macOS tốn quota gấp ~10 lần nên không chạy tự động). Cài: [Cài trên iPad](#cài-trên-ipad-miễn-phí) |
+| **Release** | Bấm tay: tab **Actions** → **Release** → **Run workflow** → gõ phiên bản ghi trong `pubspec.yaml` (bản này: `v0.5.0`). Gõ sai thì workflow dừng và báo số đúng | APK + bản Windows → mục **Releases** |
+| **Build iPad** | Bấm tay, ô *release-tag* gõ tag cần đính (ví dụ `v0.5.0`) | File `.ipa` (máy macOS tốn quota gấp ~10 lần nên không chạy tự động). Cài: [Cài trên iPad](#cài-trên-ipad-miễn-phí) |
 | **Create Android release key** | Bấm tay, **chỉ một lần** (các bước ở [SECURITY.md](SECURITY.md)) | Tạo khoá ký Android, lưu vào secret, kèm bản sao lưu mã hoá cho bạn giữ |
 
 ## Cấu trúc
 
 | Thư mục | Nội dung |
 |---|---|
-| `lib/` | Code app (Flutter/Dart): `domain/` luật bộ đếm giờ và gợi ý chia cycle, `data/` database mã hoá, `features/` các màn hình, `services/` thông báo, `theme/` màu và font |
+| `lib/` | Code app (Flutter/Dart): `domain/` luật bộ đếm giờ, gợi ý chia cycle và danh sách chặn, `data/` database mã hoá, `features/` các màn hình, `services/` thông báo và bộ chặn app từng máy (`windows_blocker.dart`, `win32_windows_api.dart`), `theme/` màu và font |
 | `test/` | Test chạy trong CI |
 | `test_preview/` | Vẽ ảnh chụp màn hình cho `docs/screenshots/` và ảnh gốc của icon |
 | `tool/` | Script: tạo icon, kiểm tra quyền Android |
-| `android/…/kotlin/` | Thông báo Android: đếm ngược + báo hết giờ (`PomoNotifier.kt`) |
+| `android/…/kotlin/` | Thông báo Android: đếm ngược + báo hết giờ (`PomoNotifier.kt`); chặn app: dịch vụ Trợ năng (`PomoBlockerService.kt`), màn chặn (`BlockActivity.kt`), cấu hình ở `res/xml/pomo_blocker.xml` |
 | `ios/Runner/AppDelegate.swift` | Thông báo iPad |
 | `android/`, `ios/`, `windows/` | Phần riêng từng nền tảng |
 | `docs/` | Kế hoạch, thiết kế, ảnh tham khảo |

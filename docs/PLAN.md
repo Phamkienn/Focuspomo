@@ -118,7 +118,7 @@ Tài liệu đi kèm: [`design/DESIGN_REFERENCE.md`](design/DESIGN_REFERENCE.md)
 
 ---
 
-## 3. App Blocker
+## 3. App Blocker ✅ (v0.5.0)
 
 | Thiết bị | Chặn được? | Cách |
 |---|---|---|
@@ -140,6 +140,19 @@ Riêng Samsung:
   Tên mục có thể hơi khác tuỳ phiên bản One UI.
 
 **Giới hạn cần biết:** nếu chính bạn cố tình gỡ app hoặc buộc dừng thì vẫn thoát được. Blocker giúp chống phản xạ mở app, không phải nhà tù.
+
+**Đã làm ở v0.5.0 (khác kế hoạch ở vài chỗ):**
+- **Một danh sách chặn cho mỗi máy** + công tắc **Chặn app khi tập trung** trong từng task (mặc định bật), thay vì mỗi task một danh sách:
+  đa số task chặn cùng những app, sửa một chỗ là xong; "Thư giãn" chỉ cần tắt công tắc. Mỗi máy một danh sách vì tên app Android
+  và tên `.exe` Windows khác nhau. Sau này cần thì thêm danh sách riêng cho task mà không phải đổi dữ liệu cũ.
+- **Windows** không vẽ màn chặn đè lên chương trình khác mà **thu nhỏ cửa sổ bị chặn** xuống thanh tác vụ, đưa Pomo lên trước và báo
+  "Đã chặn …". Mở lại thì lại bị thu nhỏ. Chỉ chặn khi Pomo đang mở (thu nhỏ cũng được).
+- **Nghiêm ngặt** chọn cách giữ 10 giây (không cần gõ câu xác nhận); trong lúc chặn không sửa được danh sách, công tắc chặn của task
+  đang chạy, "Chặn cả lúc nghỉ" và chính "Nghiêm ngặt". Dừng nghỉ lúc đang chặn cũng phải giữ 10 giây.
+- **Luôn cho phép** trên Samsung: gọi điện, tin nhắn mặc định, bàn phím, màn hình chính, Cài đặt, Google Maps, Google/Microsoft
+  Authenticator. App ngân hàng thì không tự nhận ra được; chúng không nằm trong gợi ý và chỉ bị chặn khi tự chọn.
+- Đang tạm dừng (gián đoạn) vẫn chặn: tạm dừng không phải giờ nghỉ.
+- Chưa làm: nút bật Không làm phiền khi tập trung, chặn trên iPad (Screen Time API cần tài khoản Apple Developer).
 
 ---
 
@@ -230,7 +243,7 @@ Vd buổi W1 · Part 5+6, nếu chọn 1×20m + 1×15m + 2×20m: 4 cycle, 75 ph�
 |---|---|---|
 | **0. Chuẩn bị** | Repo private (SHA-1) + quy tắc bảo mật (gitleaks, .gitignore, 2FA). Cài Flutter, dựng khung app cho Samsung + iPad + Windows. CI build APK, bản Windows và `.ipa`. ~~Trang hướng dẫn Notion~~ ✅ đã tạo | Cài được app (chưa có tính năng) lên cả 3 máy |
 | **1. Lõi offline** | Timer, task/tag, chuỗi cycle + chấm tiến độ, hold-to-stop, tạm dừng do làm phiền, màn Good Job/nghỉ, **đống cà chua vật lý** (art tự vẽ), thống kê, lịch timeline, thêm/sửa phiên, thông báo đang chạy, điều hướng vuốt 4 hướng. **Không quyền Internet**. Chia 3 bước: **1a** ✅ bộ đếm giờ, task + cycle, gợi ý chia cycle, giữ để dừng, Good Job/nghỉ/+5 phút, thông báo, database mã hoá · **1b** ✅ đống cà chua vật lý (trọng lực theo mọi hướng, nghiêng/lật máy, chạm để đẩy), chuyển động đồng hồ, thước chỉnh giờ, thống kê, lịch (gộp các phiên liền nhau), thêm/sửa/xoá phiên, cài đặt, vuốt 4 hướng · **1c** ✅ tạm dừng do làm phiền (tối đa 2 lần × 5 phút mỗi cycle, tự chạy tiếp khi hết, không có ở chế độ thi, lưu số lần/phút tạm dừng), tự chạy tiếp nghỉ → cycle sau, giờ bắt đầu ngày cho người thức khuya | Dùng hằng ngày được, không cần mạng |
-| **2. App Blocker** | Samsung trước, rồi Windows (iPad để sau, xem mục 3). Danh sách chặn theo task, màn chặn, chế độ nghiêm ngặt, danh sách luôn cho phép, hướng dẫn cấp quyền | Mở TikTok trên Samsung hoặc game trên Windows trong phiên học → bị chặn ngay |
+| **2. App Blocker** ✅ | Samsung trước, rồi Windows (iPad để sau, xem mục 3). Danh sách chặn theo task, màn chặn, chế độ nghiêm ngặt, danh sách luôn cho phép, hướng dẫn cấp quyền. **v0.5.0** ✅: một danh sách mỗi máy + công tắc theo task, chặn cả lúc nghỉ (tuỳ chọn), nghiêm ngặt giữ 10 giây, nhắc bật Tập trung trên iPad | Mở TikTok trên Samsung hoặc game trên Windows trong phiên học → bị chặn ngay |
 | **3. Notion Schedule** | Kết nối token, kiểm tra quyền + cấu trúc, màn Hôm nay, gợi ý chia cycle, chạy cả buổi, ghi ngược (tick, Status, phút) | Học xong buổi → Notion tự Done |
 | **4. Nhiều thiết bị** | Focus Log trên Notion, cà chua + thống kê giống nhau trên cả 3 máy | Học trên Samsung, mở iPad/Windows thấy ngay |
 | **5. Hoàn thiện** | Widget, Quick Settings, âm thanh nền, gợi ý thông minh, backup | Theo nhu cầu |
@@ -246,4 +259,6 @@ Vd buổi W1 · Part 5+6, nếu chọn 1×20m + 1×15m + 2×20m: 4 cycle, 75 ph�
 5. ✅ iPad: chọn cách A (miễn phí, Sideloadly, ký lại mỗi 7 ngày).
 6. ✅ Phase 1b (v0.3.0, sửa theo góp ý ở v0.3.1).
 7. ✅ Phase 1c (v0.4.0): tạm dừng do làm phiền, tự chạy tiếp, giờ bắt đầu ngày.
-8. Tiếp theo: Phase 2, App Blocker (v0.5): Samsung trước, rồi Windows.
+8. ✅ Phase 2 (v0.5.0): chặn app trên Samsung (Trợ năng) và Windows, nhắc bật Tập trung trên iPad.
+9. Tiếp theo: Phase 3, Notion Schedule. Bạn cần tạo integration Notion cho từng máy (app sẽ hướng dẫn); từ đây app mới có
+   quyền Internet, chỉ tới `api.notion.com`.

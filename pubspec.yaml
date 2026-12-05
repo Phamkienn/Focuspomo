@@ -5,7 +5,7 @@ publish_to: 'none'
 # version = name+build. CI replaces the build number with the commit count,
 # so every newer build installs over the older one. Release checks that the
 # version typed when running it matches this name (v0.3.1 here).
-version: 0.4.0+1
+version: 0.5.0+1
 
 environment:
   sdk: ^3.14.0
