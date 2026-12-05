@@ -29,6 +29,9 @@ class FakeFocusLog {
   /// Off: the connection lacks Insert content (Notion answers 403).
   bool canInsert = true;
 
+  /// Off: times are kept to the minute (as Notion may keep them).
+  bool keepsSeconds = false;
+
   var _next = 0x5000;
   var _minute = 0;
 
@@ -102,7 +105,7 @@ class FakeFocusLog {
           return const NotionResponse(403, {'code': 'restricted_resource'});
         }
         final row = FakeLogRow(_id(), _edited())
-          ..set(r.body!['properties'] as Map, columns);
+          ..set(r.body!['properties'] as Map, columns, minutes: !keepsSeconds);
         if (row.unknownColumn != null) {
           return const NotionResponse(400, {'code': 'validation_error'});
         }
@@ -114,7 +117,7 @@ class FakeFocusLog {
           return const NotionResponse(400, {'code': 'validation_error'});
         }
         row
-          ..set(r.body!['properties'] as Map, columns)
+          ..set(r.body!['properties'] as Map, columns, minutes: !keepsSeconds)
           ..edited = _edited();
         return ok(row.json());
       case ('PATCH', ['pages', _]):
@@ -143,7 +146,12 @@ class FakeLogRow {
   /// A column the Focus Log does not have (Notion refuses the write).
   String? unknownColumn;
 
-  void set(Map<Object?, Object?> properties, Map<String, String> columns) {
+  /// [minutes]: dates lose their seconds.
+  void set(
+    Map<Object?, Object?> properties,
+    Map<String, String> columns, {
+    bool minutes = false,
+  }) {
     for (final MapEntry(:key, :value) in properties.entries) {
       final name = key! as String;
       final kind = columns[name];
@@ -164,10 +172,25 @@ class FakeLogRow {
                 'plain_text': (part['text'] as Map)['content'],
               },
           ],
+          'date' when minutes && v is Map => {
+            for (final MapEntry(:key, :value) in v.entries)
+              key: value is String ? _minute(value) : value,
+          },
           _ => v,
         },
       };
     }
+  }
+
+  static String _minute(String iso) {
+    final t = DateTime.parse(iso).toUtc();
+    return DateTime.utc(
+      t.year,
+      t.month,
+      t.day,
+      t.hour,
+      t.minute,
+    ).toIso8601String();
   }
 
   String text(String name) {

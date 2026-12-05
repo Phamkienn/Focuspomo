@@ -286,9 +286,10 @@ class _Intro extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
       child: Text(
-        'Pomo đọc các buổi học hôm nay trong database Schedule, gợi ý chia '
-        'cycle, và khi xong thì tick to-do và đổi Status. App không bao giờ '
-        'xoá, đổi tên hay tạo dòng trong Notion.',
+        'Pomo đọc các buổi học trong database Schedule, gợi ý chia cycle, '
+        'và khi xong thì tick to-do và đổi Status. Mỗi phiên tập trung được '
+        'ghi thành một dòng trong Focus Log để các máy giống nhau. App không '
+        'bao giờ xoá, đổi tên hay tạo dòng trong Schedule.',
         style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w600,

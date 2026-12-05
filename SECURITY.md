@@ -43,8 +43,8 @@
      không cài hook vào chương trình khác, không cần quyền Administrator. Tiêu đề cửa sổ chỉ được so trong bộ nhớ, không lưu.
      Thu nhỏ cửa sổ không chờ chương trình kia trả lời, nên chương trình bị treo không làm Pomo treo theo.
    - **iPad**: không chặn (Apple không cho), chỉ nhắc bật Tập trung (Focus).
-7. **Mạng và Notion** (từ v0.6.0). Internet chỉ dùng cho một việc: đọc và ghi tiến độ database Schedule.
-   Chưa kết nối Notion thì app không gửi gì ra ngoài.
+7. **Mạng và Notion** (từ v0.6.0). Internet chỉ dùng cho hai việc: đọc và ghi tiến độ database Schedule, và (từ v0.7.0)
+   đồng bộ các phiên giữa các máy qua database Focus Log. Chưa kết nối Notion thì app không gửi gì ra ngoài.
    - **Một cửa duy nhất.** Mọi kết nối đi qua một file, [`lib/services/notion/notion_http.dart`](lib/services/notion/notion_http.dart).
      Trước khi gửi, file này kiểm tra: HTTPS, đúng `api.notion.com`, cổng 443, đường dẫn `/v1/…`;
      không đi theo chuyển hướng, không qua proxy, chứng chỉ sai là ngắt. Phía Android, `network_security_config.xml`
@@ -53,21 +53,29 @@
    - **CI chặn đường khác:** [`tool/check_network.sh`](tool/check_network.sh) báo lỗi nếu trong code có địa chỉ nào khác
      `https://api.notion.com`, có code mở kết nối ngoài file trên (Dart, Kotlin, Swift, C++), hoặc `pubspec.lock` có
      thư viện HTTP, WebView, analytics, báo lỗi hay quảng cáo.
-   - **Chỉ những yêu cầu cần thiết.** App chỉ được đọc (tìm, xem database, xem trang và to-do) và ghi đúng 2 kiểu:
-     đổi **Status** của một buổi, **tick một to-do**. Lệnh xoá, đổi tên, tạo trang hay sửa nội dung bị chặn ngay trong code
-     (test kiểm tra). Trước khi ghi, app đọc lại để chắc trang đó nằm trong Schedule và to-do đó thuộc đúng buổi;
-     chỉ đặt Done khi mọi to-do đã tick. Tắt "Ghi tiến độ vào Notion" thì app chỉ đọc.
-   - **Mỗi máy một connection** (Notion trước đây gọi là integration) với API token riêng, quyền Read + Update content
-     (không Insert, không comment, không thông tin người dùng), Content access chỉ có database Schedule.
-     App kiểm tra và báo nếu connection thấy trang nằm ngoài Schedule. **Không dùng Personal access token**: loại đó mang
+   - **Chỉ những yêu cầu cần thiết.** App chỉ được đọc (tìm, xem database, xem trang và to-do) và ghi đúng 4 kiểu:
+     đổi **Status** của một buổi, **tick một to-do**, **tạo** và **sửa một dòng Focus Log**. Lệnh xoá, đổi tên, tạo trang
+     khác hay sửa nội dung bị chặn ngay trong code (test kiểm tra). Trước khi ghi Schedule, app đọc lại để chắc trang đó nằm
+     trong Schedule và to-do đó thuộc đúng buổi; chỉ đặt Done khi mọi to-do đã tick. Tắt "Ghi tiến độ vào Notion" thì app
+     chỉ đọc Schedule.
+   - **Focus Log** (v0.7.0). `notion_http.dart` chỉ cho `POST /v1/pages` khi trang mới nằm trong một data source
+     (`data_source_id`) và chỉ có các cột của Focus Log; mọi lệnh ghi dòng (tạo hay sửa) phải có cột **Pomo ID**, nên
+     nếu lỡ nhắm vào trang khác (một dòng Schedule), Notion từ chối vì trang đó không có cột này. Mỗi giá trị chỉ được là
+     chữ, số, select hay ngày; không có nội dung trang, không có file, không có link. App không bao giờ xoá dòng: phiên bị
+     xoá chỉ đổi `Result` thành `Deleted`. Dòng đọc về được kiểm tra (mã phiên, số phút 0–1440, giờ kết thúc sau giờ bắt đầu,
+     màu dạng `#RRGGBB`); dòng sai bị bỏ qua. Trước mỗi lần sync app kiểm tra lại các cột; sai thì dừng, không đọc, không ghi.
+     Tắt "Đồng bộ phiên giữa các máy" thì Focus Log không được đọc hay ghi.
+   - **Mỗi máy một connection** (Notion trước đây gọi là integration) với API token riêng, quyền Read + Update + Insert
+     content (Insert chỉ để tạo dòng Focus Log; không comment, không thông tin người dùng), Content access chỉ có 2 database
+     Schedule và Focus Log. App kiểm tra và báo nếu connection thấy trang nằm ngoài hai database này. **Không dùng Personal access token**: loại đó mang
      quyền của chính bạn và thấy toàn bộ Notion. Ô token chỉ chặn những thứ chắc chắn không phải token (link, khoá của
      dịch vụ khác, có dấu cách), vì Notion không cố định dạng token.
      Token chỉ nằm trong **kho khoá của máy** (Android Keystore; iPad Keychain, chỉ máy này, không lên iCloud;
      Windows DPAPI gắn với tài khoản Windows), không trong database của app, log hay thông báo lỗi;
      ngắt kết nối là xoá token.
      Không bao giờ dán token vào chat, email hay repo.
-   - **Dữ liệu Notion trên máy:** bản sao các buổi gần đây (7 ngày trước đến 14 ngày tới) và nhật ký sync nằm trong
-     database mã hoá của app (mục 5). Lỗi chỉ ghi mã lỗi của Notion, không ghi nội dung trả về.
+   - **Dữ liệu Notion trên máy:** bản sao các buổi gần đây (14 ngày trước đến 30 ngày tới), các phiên nhận từ Focus Log
+     và nhật ký sync nằm trong database mã hoá của app (mục 5). Lỗi chỉ ghi mã lỗi của Notion, không ghi nội dung trả về.
    - Trong repo chỉ có dữ liệu Notion **giả** (test, ảnh chụp màn hình).
 8. **Chuỗi cung ứng:**
    - `pubspec.lock` phải khớp và đúng hash (`flutter pub get --enforce-lockfile`).

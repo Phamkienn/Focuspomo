@@ -274,10 +274,25 @@ void main() {
       expect(ipad.timer.sessionsVersion.value, greaterThan(version));
       final seen = {for (final s in history(ipad)) s.id: s};
       expect(seen.keys, containsAll([before.id, now.id]));
-      // The same session, under the iPad's own tag of that name.
+      // The same session, under the iPad's own tag of that name (Notion
+      // kept its times to the minute).
       final mine = ipad.tasks.tasks.firstWhere((t) => t.name == now.taskName);
-      expect(seen[now.id], now.copyWithTaskId(mine.id));
+      final copy = seen[now.id]!;
+      expect(copy.taskId, mine.id);
+      expect(LogRows.same(copy, now), isTrue);
+      expect(copy.focusedSeconds, now.focusedSeconds);
+      expect(copy.pausedSeconds, now.pausedSeconds);
+      expect(
+        now.start.difference(copy.start).inSeconds,
+        inInclusiveRange(0, 59),
+      );
       expect(ipad.notion.logUnsent, 0, reason: 'nothing to send back');
+      // Its own rows came back without their seconds: nothing changes here.
+      expect(samsung.sessions.byId(now.id), now);
+      version = samsung.timer.sessionsVersion.value;
+      await samsung.notion.sync();
+      expect(samsung.timer.sessionsVersion.value, version);
+      expect(samsung.notion.log.first.text, isNot(contains('nhận')));
 
       // And the other way.
       final there = studied(ipad, minutes: 50);

@@ -13,7 +13,8 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
   <img src="docs/screenshots/phone-today.png" width="160" alt="Hôm nay: các buổi học từ Notion Schedule">
   <img src="docs/screenshots/phone-session.png" width="160" alt="Đang chạy cả buổi học, block 1/2">
   <img src="docs/screenshots/phone-summary.png" width="160" alt="Thống kê">
-  <img src="docs/screenshots/phone-calendar.png" width="160" alt="Lịch các phiên">
+  <img src="docs/screenshots/phone-calendar-plan.png" width="160" alt="Lịch: kế hoạch từ Notion và các phiên">
+  <img src="docs/screenshots/phone-notion-connected.png" width="160" alt="Notion: đồng bộ phiên giữa các máy qua Focus Log">
   <img src="docs/screenshots/phone-settings.png" width="160" alt="Cài đặt">
 </p>
 
@@ -67,7 +68,7 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
   - Chặn app chắc hơn: dịch vụ chặn tự kiểm tra lại danh sách luôn cho phép (Điện thoại, Tin nhắn…), quên danh sách của phiên
     ngay khi phiên hết; Windows không bị treo theo chương trình bị treo.
   - Cài trên Samsung: Play Protect chặn vì Pomo dùng dịch vụ Trợ năng. Cách cài: [Play Protect chặn cài](#samsung-play-protect-chặn-cài).
-- **Phase 3** ✅ (v0.6.0; bản sửa v0.6.1 là bản này): **Notion Schedule**.
+- **Phase 3** ✅ (v0.6.0, bản sửa v0.6.1): **Notion Schedule**.
   - Kết nối database **Schedule** trong Notion, mỗi máy một connection riêng: [Kết nối Notion](#kết-nối-notion-schedule).
   - **v0.6.1**: hướng dẫn trong app theo giao diện mới của Notion (Notion đổi "integration" thành **connection**, tạo ở
     **Developer portal**); ô token nhận mọi dạng API token mới (không còn đòi bắt đầu bằng `ntn_`).
@@ -82,6 +83,18 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
     **Nhật ký sync** trong màn Notion.
   - Từ bản này app có quyền **Internet**, nhưng chỉ nói chuyện với `api.notion.com` qua HTTPS, và chỉ sau khi bạn kết nối.
     Chi tiết: [SECURITY.md](SECURITY.md) mục 7.
+- **Phase 4** ✅ (v0.7.0, bản này): **Đồng bộ giữa các máy** và Notion trong Lịch.
+  - **Focus Log**: mỗi phiên tập trung (máy nào cũng vậy) thành một dòng trong database **Focus Log** cạnh Schedule. Samsung,
+    iPad và Windows đọc lại các dòng của nhau, nên **cà chua, Thống kê và Lịch giống nhau trên mọi máy**. Sửa hay xoá phiên
+    trên máy nào thì các máy khác cũng đổi theo ở lần sync sau. Lần sync đầu, mỗi máy gửi lên cả lịch sử cũ của nó.
+    Tắt được: **Cài đặt** → **Notion** → **Đồng bộ phiên giữa các máy**. Cách bật: [Focus Log](#focus-log-đồng-bộ-giữa-các-máy).
+  - **Kế hoạch trong Lịch**: dải **Kế hoạch** phía trên dòng thời gian hiện các buổi trong Schedule của ngày đó (tên, số block
+    đã xong, thanh màu các block, số phút còn lại), như sự kiện "cả ngày" của lịch thường. Trên dòng thời gian, buổi hôm nay
+    hiện thành **khối nét đứt "dự kiến"** xếp nối nhau từ bây giờ (Schedule chỉ có thời lượng, không có giờ); buổi có giờ trong
+    Due date (bật Include time) thì nằm đúng giờ đó. Xem trước được **30 ngày tới**; chạm buổi để xem các block.
+  - **Xoay ngang** (Samsung, iPad): đồng hồ và các nút quanh nó **to ra theo chiều thấp của màn hình** thay vì phóng to cả
+    giao diện. **Cỡ giao diện → Tự động** trở lại 100% trên mọi máy (vẫn chọn tay được 115–150%).
+  - Sửa lỗi: buổi được thêm vào Schedule từ trước (ví dụ cả tuần sau) không bao giờ được đọc to-do, nên chỉ hiện một block.
 - Lộ trình đầy đủ: [docs/PLAN.md](docs/PLAN.md) mục 7. Thiết kế: [docs/design/DESIGN_REFERENCE.md](docs/design/DESIGN_REFERENCE.md).
 
 ## Cách dùng nhanh
@@ -173,11 +186,11 @@ máy đó. Trong app: **Cài đặt** → **Notion** → **Notion Schedule** có
 1. Mở Chrome hoặc Edge, đăng nhập Notion, vào `app.notion.com/developers/connections`.
    Tab **Developer connections** → **New connection**. Tên theo máy, ví dụ `Pomo · Samsung`.
    **Authentication method**: chọn **API token** → **Create connection**.
-2. Tab **Configuration**, phần capabilities: bật **Read content** và **Update content**; tắt **Insert content** và các quyền
-   comment; user information chọn **No user information**. Token expiration để mặc định (**No expiration**); nếu chọn có hạn
+2. Tab **Configuration**, phần capabilities: bật **Read content**, **Update content** và **Insert content** (Insert để ghi
+   [Focus Log](#focus-log-đồng-bộ-giữa-các-máy)); tắt các quyền comment; user information chọn **No user information**. Token expiration để mặc định (**No expiration**); nếu chọn có hạn
    thì hết hạn phải dán token mới.
-3. Tab **Content access** → **Edit access** → chọn đúng database **Schedule**. **Đừng** chọn trang cha chứa nó: connection sẽ
-   thấy cả các trang khác (Pomo kiểm tra và cảnh báo đỏ nếu thấy).
+3. Tab **Content access** → **Edit access** → chọn đúng 2 database **Schedule** và **Focus Log**. **Đừng** chọn trang cha chứa
+   chúng: connection sẽ thấy cả các trang khác (Pomo kiểm tra và cảnh báo đỏ nếu thấy).
 
 **Trên từng máy:**
 
@@ -204,8 +217,39 @@ Lộ token hoặc mất máy: Developer portal → connection của máy đó �
 Mỗi **to-do** trong trang của buổi là một block. Số phút lấy từ chữ trong to-do: `20 min`, `15–20 phút`, `1h30`, `1 tiếng`…
 Không có to-do thì cả trang là một block. Sai cột thì Pomo dừng sync, không ghi gì, và nói cột nào sai.
 
-**Sync**: khi mở Hôm nay, khi quay lại app, và 15 phút một lần lúc app đang mở. Pomo chỉ đọc các buổi từ 7 ngày trước đến
-14 ngày tới (cùng các mục tiêu đang chạy), và chỉ đọc lại trang nào vừa đổi trong Notion.
+**Sync**: khi mở Hôm nay, khi quay lại app, và 15 phút một lần lúc app đang mở. Pomo chỉ đọc các buổi từ 14 ngày trước đến
+30 ngày tới (cùng các buổi chưa Done), và chỉ đọc lại trang nào vừa đổi trong Notion. To-do của các ngày xa được đọc khi bạn mở
+ngày đó trong Lịch.
+
+### Focus Log: đồng bộ giữa các máy
+
+Database **Focus Log** nằm cạnh Schedule, mỗi dòng là một phiên tập trung. Pomo tự ghi; bạn chỉ cần tạo database (một lần) và
+cho connection của từng máy quyền vào nó.
+
+1. Tạo database tên **Focus Log** (ví dụ trong cùng trang với Schedule) với đúng các cột:
+
+   | Cột | Kiểu | Chứa |
+   |---|---|---|
+   | `Session` | Title | Tên tag |
+   | `Time` | Date | Giờ bắt đầu → kết thúc |
+   | `Focus (min)` | Number | Số phút tập trung |
+   | `Planned (min)` | Number | Số phút đặt |
+   | `Result` | Select | `Completed`, `Stopped`, `Deleted` |
+   | `Color` | Text | Màu tag, dạng `#RRGGBB` |
+   | `Cycle` | Text | Dạng `2/4` |
+   | `Pauses` | Number | Số lần tạm dừng |
+   | `Paused (min)` | Number | Số phút tạm dừng |
+   | `Device` | Select | `Android`, `iPad`, `Windows` |
+   | `Pomo ID` | Text | Mã phiên trong app |
+
+2. Với **connection của từng máy** (đã tạo ở trên): tab **Configuration** bật thêm **Insert content**; tab **Content access** →
+   **Edit access** → thêm **Focus Log**. Không cần dán lại token.
+3. Trên từng máy: Pomo → **Cài đặt** → **Notion** → nút **Đồng bộ ngay**. Mục **Nhiều máy** hiện
+   "Focus Log · cà chua, thống kê và lịch giống nhau trên mọi máy". Nhật ký ghi "Focus Log: nhận N phiên, gửi M phiên".
+
+Muốn sửa hay xoá phiên: làm **trong Pomo** (Lịch → chạm phiên). Xoá thì dòng chuyển `Result = Deleted` (không xoá hẳn) để các
+máy khác cũng xoá theo. Đừng đổi tên cột hay sửa dòng bằng tay trong Notion; lỡ xoá dòng thì lần sync sau Pomo ghi lại.
+Thay đổi chưa gửi được (mất mạng) thì chờ và gửi sau; thay đổi trên máy này luôn thắng bản trong Notion.
 
 ## Tải và cài
 
@@ -217,7 +261,7 @@ Bản cài nằm ở mục **Releases** của repo. Repo private nên phải **�
 | **Windows** | `pomo-…-windows-x64.zip` | Giải nén vào một thư mục, ví dụ `C:\Apps\Pomo` → chạy `pomo.exe`. Windows báo "Windows protected your PC" vì app chưa ký số → **More info** → **Run anyway**. |
 | **iPad** | `pomo-…-ipad-unsigned.ipa` | Cài từ Windows bằng **Sideloadly** + Apple ID miễn phí, ký lại mỗi 7 ngày. Xem [Cài trên iPad](#cài-trên-ipad-miễn-phí) ngay dưới. |
 
-Biết máy đang cài bản nào: **Cài đặt** → cuối trang, ví dụ `Phiên bản 0.6.1+30 · a1b2c3d`.
+Biết máy đang cài bản nào: **Cài đặt** → cuối trang, ví dụ `Phiên bản 0.7.0+30 · a1b2c3d`.
 
 ### Samsung: Play Protect chặn cài
 
@@ -249,9 +293,9 @@ miễn phí khi cài. Không cần máy Mac, không tốn tiền; đổi lại p
 
 **Lấy file `.ipa`**
 
-5. Trên GitHub: tab **Actions** → **Build iPad (unsigned .ipa)** → **Run workflow** (để *Use workflow from* là `main`). Ô *release-tag* gõ `v0.6.1`
+5. Trên GitHub: tab **Actions** → **Build iPad (unsigned .ipa)** → **Run workflow** (để *Use workflow from* là `main`). Ô *release-tag* gõ `v0.7.0`
    để file được đính luôn vào mục **Releases** của bản đó. Chờ khoảng 15–25 phút.
-6. Tải `pomo-0.6.1-…-ipad-unsigned.ipa` ở **Releases** (hoặc trong lần chạy workflow, mục *Artifacts*, giữ 14 ngày).
+6. Tải `pomo-0.7.0-…-ipad-unsigned.ipa` ở **Releases** (hoặc trong lần chạy workflow, mục *Artifacts*, giữ 14 ngày).
 
 **Cài**
 
@@ -281,8 +325,8 @@ miễn phí khi cài. Không cần máy Mac, không tốn tiền; đổi lại p
 | Workflow | Chạy khi | Kết quả |
 |---|---|---|
 | **CI** | Mỗi lần push | Quét secret, kiểm tra chỉ có đường mạng tới `api.notion.com`, kiểm tra code, test, build APK (mở lần chạy → mục *Artifacts*) |
-| **Release** | Bấm tay: tab **Actions** → **Release** → **Run workflow** → gõ phiên bản ghi trong `pubspec.yaml` (bản này: `v0.6.1`). Gõ sai thì workflow dừng và báo số đúng | APK + bản Windows → mục **Releases** |
-| **Build iPad** | Bấm tay, ô *release-tag* gõ tag cần đính (ví dụ `v0.6.1`) | File `.ipa` (máy macOS tốn quota gấp ~10 lần nên không chạy tự động). Cài: [Cài trên iPad](#cài-trên-ipad-miễn-phí) |
+| **Release** | Bấm tay: tab **Actions** → **Release** → **Run workflow** → gõ phiên bản ghi trong `pubspec.yaml` (bản này: `v0.7.0`). Gõ sai thì workflow dừng và báo số đúng | APK + bản Windows → mục **Releases** |
+| **Build iPad** | Bấm tay, ô *release-tag* gõ tag cần đính (ví dụ `v0.7.0`) | File `.ipa` (máy macOS tốn quota gấp ~10 lần nên không chạy tự động). Cài: [Cài trên iPad](#cài-trên-ipad-miễn-phí) |
 | **Create Android release key** | Bấm tay, **chỉ một lần** (các bước ở [SECURITY.md](SECURITY.md)) | Tạo khoá ký Android, lưu vào secret, kèm bản sao lưu mã hoá cho bạn giữ |
 
 ## Cấu trúc

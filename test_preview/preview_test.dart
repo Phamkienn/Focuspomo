@@ -18,12 +18,14 @@ import 'package:pomo/core/clock.dart';
 import 'package:pomo/domain/block_list.dart';
 import 'package:pomo/domain/focus_session.dart';
 import 'package:pomo/domain/task.dart';
+import 'package:pomo/features/notion/focus_log.dart';
 import 'package:pomo/features/blocker/block_list_screen.dart';
 import 'package:pomo/features/notion/notion_screen.dart';
 import 'package:pomo/features/settings/settings_screen.dart';
 import 'package:pomo/services/app_blocker.dart';
 import 'package:pomo/theme/tokens.dart';
 
+import '../test/support/fake_focus_log.dart';
 import '../test/support/fake_schedule.dart';
 import '../test/support/test_app.dart';
 import 'icon_painter.dart';
@@ -397,6 +399,7 @@ void main() {
     Size size,
     double dpr, {
     bool connect = true,
+    bool focusLog = false,
   }) async {
     tester.view.physicalSize = size * dpr;
     tester.view.devicePixelRatio = dpr;
@@ -405,6 +408,30 @@ void main() {
     final schedule = FakeSchedule(device.notion);
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
+    if (focusLog) {
+      // Two sessions done earlier on the iPad, already in the Focus Log.
+      final log = FakeFocusLog(schedule);
+      for (final (i, (name, minutes)) in [('Đọc', 25), ('Nghe', 15)].indexed) {
+        final end = now.subtract(Duration(hours: 3 - i));
+        final s = FocusSession(
+          id: 'ipad-session-$i',
+          taskId: null,
+          taskName: name,
+          taskColor: i == 0 ? 0xFF6B9BD2 : 0xFF7BC47F,
+          start: end.subtract(Duration(minutes: minutes)),
+          end: end,
+          plannedSeconds: minutes * 60,
+          focusedSeconds: minutes * 60,
+          result: SessionResult.completed,
+          cycle: i + 1,
+          totalCycles: 2,
+          device: 'ios',
+        );
+        final id = '${i + 1}' * 32;
+        log.rows[id] = FakeLogRow(id, '2026-12-01T00:00:00.000Z')
+          ..set(LogRows.properties(s), FocusLog.columns);
+      }
+    }
     schedule
       ..add(
         'W2 · Reading + Listening',
@@ -479,6 +506,18 @@ void main() {
     unawaited(openNotion(context));
     await frames(tester, 600);
     await shoot('phone-notion-setup');
+    await close(tester, services);
+
+    services = await launchWithNotion(
+      tester,
+      const Size(384, 832),
+      3,
+      focusLog: true,
+    );
+    await services.notion.sync(force: true);
+    unawaited(openNotion(tester.element(find.byTooltip('Cài đặt'))));
+    await frames(tester, 600);
+    await shoot('phone-notion-connected');
     await close(tester, services);
 
     services = await launchWithNotion(tester, const Size(384, 832), 3);

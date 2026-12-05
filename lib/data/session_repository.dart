@@ -221,11 +221,14 @@ WHERE id = ? AND updated_at = ?
   }
 
   /// Applies a Focus Log row (from this device or another). A change made
-  /// here and not sent yet wins. Returns whether anything changed.
+  /// here and not sent yet wins. [same] tells whether the row holds what is
+  /// here already (by default: equal but for the task id). Returns whether
+  /// anything changed.
   bool applyRemote(
     FocusSession s, {
     required bool deleted,
     required String logPage,
+    bool Function(FocusSession local, FocusSession remote)? same,
   }) {
     final rows = _db.raw.select('SELECT * FROM sessions WHERE id = ?', [s.id]);
     final now = _clock.now().millisecondsSinceEpoch;
@@ -256,7 +259,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
     }
     // The task id is this device's own: only the rest is compared.
     final local = _fromRow(row);
-    if (!wasDeleted && local == s.copyWithTaskId(local.taskId)) {
+    final unchanged =
+        same?.call(local, s) ?? local == s.copyWithTaskId(local.taskId);
+    if (!wasDeleted && unchanged) {
       if (row['log_page'] != logPage) {
         _db.raw.execute('UPDATE sessions SET log_page = ? WHERE id = ?', [
           logPage,

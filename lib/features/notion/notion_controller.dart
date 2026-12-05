@@ -892,6 +892,7 @@ class NotionController extends ChangeNotifier
           row.session,
           deleted: row.deleted,
           logPage: row.pageId,
+          same: LogRows.same,
         )) {
           received++;
         }

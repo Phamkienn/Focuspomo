@@ -45,8 +45,8 @@ Tài liệu đi kèm: [`design/DESIGN_REFERENCE.md`](design/DESIGN_REFERENCE.md)
 ### 1.3 App ghi ngược gì (chỉ 3 thứ, có thể tắt)
 - Bắt đầu block đầu tiên → `Status` = **In progress** (chỉ khi đang Not started).
 - Xong các cycle của 1 block → **tick to-do** của block đó.
-- Xong hết block → `Status` = **Done**. Tuỳ chọn ghi tổng số phút vào cột `Focused (min)` (cột mới, chỉ tạo khi bạn muốn):
-  để sang Phase 4, cùng lúc với Focus Log (v0.6.0 chưa ghi phút).
+- Xong hết block → `Status` = **Done**. Số phút thật của từng phiên nằm ở database **Focus Log** (Phase 4, v0.7.0), nên
+  không cần cột `Focused (min)` trong Schedule.
 - **App không bao giờ xoá, đổi tên hay tạo dòng trong Schedule.**
 
 ### 1.4 Chống sync nhầm / lỗi
@@ -93,7 +93,9 @@ Tài liệu đi kèm: [`design/DESIGN_REFERENCE.md`](design/DESIGN_REFERENCE.md)
   mất máy nào chỉ cần xoá integration của máy đó, và lịch sử trang Notion cho biết máy nào đã sửa gì.
   Không có mật khẩu app để bị đoán hay lộ, và không có server của mình để bị tấn công.
 - **Sync giữa máy:** lịch + trạng thái đi qua Schedule. Lịch sử phiên tập trung (để cà chua và thống kê giống nhau trên mọi máy)
-  ghi vào database **Focus Log** riêng (Phase 4).
+  ghi vào database **Focus Log** riêng (Phase 4, v0.7.0 ✅): mỗi phiên một dòng có **Pomo ID**; mỗi máy đọc các dòng đổi từ
+  lần trước (theo giờ sửa của Notion) rồi gửi các phiên của mình chưa gửi. Xoá phiên = dòng thành `Result = Deleted` (không
+  xoá thật) để máy khác xoá theo. Thay đổi chưa gửi trên máy luôn thắng bản trong Notion.
 - **Khi nào app có Internet:** Phase 0–2 không cần mạng nên app không có quyền Internet. Phase 3 mới bật, và chỉ cho `api.notion.com` qua HTTPS:
   code có danh sách địa chỉ được phép, CI kiểm tra code không gọi địa chỉ nào khác, không có SDK bên thứ ba.
   Android chỉ cho quyền Internet kiểu bật/tắt, nên phần giới hạn theo địa chỉ nằm trong code (code ở repo của bạn, kiểm tra được).
@@ -249,7 +251,7 @@ Vd buổi W1 · Part 5+6, nếu chọn 1×20m + 1×15m + 2×20m: 4 cycle, 75 ph�
 | **1. Lõi offline** | Timer, task/tag, chuỗi cycle + chấm tiến độ, hold-to-stop, tạm dừng do làm phiền, màn Good Job/nghỉ, **đống cà chua vật lý** (art tự vẽ), thống kê, lịch timeline, thêm/sửa phiên, thông báo đang chạy, điều hướng vuốt 4 hướng. **Không quyền Internet**. Chia 3 bước: **1a** ✅ bộ đếm giờ, task + cycle, gợi ý chia cycle, giữ để dừng, Good Job/nghỉ/+5 phút, thông báo, database mã hoá · **1b** ✅ đống cà chua vật lý (trọng lực theo mọi hướng, nghiêng/lật máy, chạm để đẩy), chuyển động đồng hồ, thước chỉnh giờ, thống kê, lịch (gộp các phiên liền nhau), thêm/sửa/xoá phiên, cài đặt, vuốt 4 hướng · **1c** ✅ tạm dừng do làm phiền (tối đa 2 lần × 5 phút mỗi cycle, tự chạy tiếp khi hết, không có ở chế độ thi, lưu số lần/phút tạm dừng), tự chạy tiếp nghỉ → cycle sau, giờ bắt đầu ngày cho người thức khuya | Dùng hằng ngày được, không cần mạng |
 | **2. App Blocker** ✅ | Samsung trước, rồi Windows (iPad để sau, xem mục 3). Danh sách chặn theo task, màn chặn, chế độ nghiêm ngặt, danh sách luôn cho phép, hướng dẫn cấp quyền. **v0.5.0** ✅: một danh sách mỗi máy + công tắc theo task, chặn cả lúc nghỉ (tuỳ chọn), nghiêm ngặt giữ 10 giây, nhắc bật Tập trung trên iPad | Mở TikTok trên Samsung hoặc game trên Windows trong phiên học → bị chặn ngay |
 | **3. Notion Schedule** ✅ | Kết nối token, kiểm tra quyền + cấu trúc, màn Hôm nay, gợi ý chia cycle, chạy cả buổi, ghi ngược (tick, Status, phút). **v0.6.0** ✅: token riêng mỗi máy trong kho khoá, kiểm tra cấu trúc + quyền, Hôm nay (hôm nay, buổi trễ, mục tiêu), chia cycle theo block, chạy cả buổi hoặc một block, ghi In progress → tick → Done (tắt được), offline giữ bản sao + hàng chờ ghi, nhật ký sync, chỉ HTTPS tới `api.notion.com` (CI kiểm tra). Ghi phút để sang Phase 4 | Học xong buổi → Notion tự Done |
-| **4. Nhiều thiết bị** | Focus Log trên Notion, cà chua + thống kê giống nhau trên cả 3 máy | Học trên Samsung, mở iPad/Windows thấy ngay |
+| **4. Nhiều thiết bị** ✅ | Focus Log trên Notion, cà chua + thống kê giống nhau trên cả 3 máy. **v0.7.0** ✅: Focus Log (tạo/sửa dòng, xoá = Deleted, kiểm tra cột mỗi lần sync, chỉ cho ghi dòng có Pomo ID), lần đầu gửi cả lịch sử cũ, tắt được; **kế hoạch Notion trong Lịch** (dải Kế hoạch như sự kiện cả ngày, khối "dự kiến" nét đứt từ bây giờ hoặc đúng giờ của Due date, xem trước 30 ngày); xoay ngang thì đồng hồ to theo chiều thấp, Tự động = 100% | Học trên Samsung, mở iPad/Windows thấy ngay |
 | **5. Hoàn thiện** | Widget, Quick Settings, âm thanh nền, gợi ý thông minh, backup | Theo nhu cầu |
 
 ---
@@ -272,4 +274,7 @@ Vd buổi W1 · Part 5+6, nếu chọn 1×20m + 1×15m + 2×20m: 4 cycle, 75 ph�
    v0.6.1: Notion đổi "integration" thành **connection**, tạo ở **Developer portal**
    (`app.notion.com/developers/connections`, chỉ trên trình duyệt, cần là chủ workspace); hướng dẫn và ô token theo cách mới.
    Các chỗ còn ghi "integration" trong tài liệu này nghĩa là connection.
-11. Tiếp theo: Phase 4, nhiều thiết bị (Focus Log trên Notion, cà chua + thống kê giống nhau trên cả 3 máy).
+11. ✅ Phase 4 (v0.7.0): nhiều thiết bị qua database **Focus Log** (đã tạo sẵn cạnh Schedule). Mỗi connection bật thêm
+   **Insert content** và thêm Focus Log ở Content access. Cùng bản: kế hoạch Notion trong Lịch, xoay ngang đồng hồ to hơn,
+   sửa lỗi to-do của các buổi tạo trước không được đọc.
+12. Tiếp theo: Phase 5, hoàn thiện (widget, Quick Settings, âm thanh nền, backup), theo nhu cầu.

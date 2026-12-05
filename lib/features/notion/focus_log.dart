@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import '../../domain/focus_session.dart';
@@ -168,7 +170,31 @@ abstract final class LogRows {
   static const maxSeconds = 24 * 3600;
 
   /// The row's values (by column name), as POST/PATCH /v1/pages take them.
-  static Json properties(FocusSession s, {bool deleted = false}) {
+  static Json properties(FocusSession s, {bool deleted = false}) =>
+      _properties(s, deleted: deleted, every: 1000);
+
+  /// Would [a] and [b] make the same row? Notion may keep the times only
+  /// to the minute, so a session read back from the Focus Log is the same
+  /// as the one sent, and is not taken in again on every sync.
+  static bool same(FocusSession a, FocusSession b) =>
+      jsonEncode(_properties(a, every: 60000)) ==
+      jsonEncode(_properties(b, every: 60000));
+
+  /// [t] in UTC, cut down to whole [every] milliseconds (no fractions of a
+  /// second: Notion reads plain ISO 8601).
+  static String _time(DateTime t, int every) {
+    final ms = t.toUtc().millisecondsSinceEpoch;
+    return DateTime.fromMillisecondsSinceEpoch(
+      ms - ms % every,
+      isUtc: true,
+    ).toIso8601String();
+  }
+
+  static Json _properties(
+    FocusSession s, {
+    required int every,
+    bool deleted = false,
+  }) {
     Json text(String value) => {
       'rich_text': [
         {
@@ -191,10 +217,7 @@ abstract final class LogRows {
         ],
       },
       'Time': {
-        'date': {
-          'start': s.start.toUtc().toIso8601String(),
-          'end': s.end.toUtc().toIso8601String(),
-        },
+        'date': {'start': _time(s.start, every), 'end': _time(s.end, every)},
       },
       'Focus (min)': {'number': minutes(s.focusedSeconds)},
       'Planned (min)': {'number': minutes(s.plannedSeconds)},
