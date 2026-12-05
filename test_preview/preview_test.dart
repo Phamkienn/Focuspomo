@@ -64,6 +64,7 @@ void main() {
     'phone-light': (Size(384, 832), 3, Brightness.light),
     'phone-dark': (Size(384, 832), 3, Brightness.dark),
     'ipad-landscape': (Size(1180, 820), 2, Brightness.light),
+    'phone-landscape': (Size(832, 384), 3, Brightness.light),
     'windows': (Size(400, 680), 1.5, Brightness.light),
   };
 
@@ -128,6 +129,22 @@ void main() {
     await shoot('phone-break');
     await close(tester, services);
   });
+
+  // Turned sideways: the clock fills the short side (v0.7.0).
+  for (final (name, size, dpr) in [
+    ('phone-landscape-focus', const Size(832, 384), 3.0),
+    ('ipad-landscape-focus', const Size(1180, 820), 2.0),
+  ]) {
+    testWidgets('screenshot $name', (tester) async {
+      final services = await launch(tester, size, dpr, Brightness.light);
+      await tester.tap(find.text('Bắt đầu'));
+      await tester.pump();
+      await tester.pump(const Duration(minutes: 7, seconds: 12));
+      await tester.pump(const Duration(milliseconds: 400));
+      await shoot(name);
+      await close(tester, services);
+    });
+  }
 
   // A pause for an interruption.
   testWidgets('screenshot phone paused', (tester) async {

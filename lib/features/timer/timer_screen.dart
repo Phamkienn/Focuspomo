@@ -300,21 +300,13 @@ class _TimerScreenState extends State<TimerScreen>
 
   Widget _stage(BuildContext context, Size size, AppSettings settings) {
     final timer = _timer!;
-    final s = math
-        .min(size.width / 360, size.height / 740)
-        .clamp(0.55, 1.6)
-        .toDouble();
-    final digitsFont = 96 * s;
-    final digitsHeight = digitsFont * 1.05;
-    const topBarHeight = 56.0;
-    final idleY = math.max(
-      size.height * 0.25,
-      topBarHeight + digitsHeight / 2 + 4,
-    );
-    final runY = size.height * 0.44;
-    // Room for the task, the cycle line and the banner under the digits.
-    final idleBelow = idleY + digitsHeight / 2 + 8 * s;
-    final startY = math.max(size.height * 0.64, idleBelow + 150 * s);
+    final m = StageMetrics.of(size);
+    final s = m.scale;
+    final digitsFont = m.digitsFont;
+    final digitsHeight = m.digitsHeight;
+    final idleY = m.idleY;
+    final runY = m.runY;
+    final startY = m.startY;
 
     return AnimatedBuilder(
       animation: Listenable.merge([_run, _done, _ruler]),
@@ -336,7 +328,7 @@ class _TimerScreenState extends State<TimerScreen>
         );
         final runningShown = runShown * (1 - card);
 
-        final digitsScale = lerpDouble(1, 0.86, run)!;
+        final digitsScale = lerpDouble(1, m.runDigits, run)!;
         final digitsY = lerpDouble(idleY, runY, run)!;
         final halfDigits = digitsHeight * digitsScale / 2;
         final belowTop = digitsY + halfDigits + 8 * s;
@@ -588,7 +580,7 @@ class _TimerScreenState extends State<TimerScreen>
             else if (runningShown > 0 && _running == TimerPhase.rest)
               _centeredAt(
                 key: const ValueKey('stop-rest'),
-                y: math.max(size.height * 0.74, belowTop + 110 * s),
+                y: m.lowerY(belowTop, portrait: 0.74),
                 child: _Fade(
                   opacity: runningShown,
                   enabled: _phase == TimerPhase.rest,
@@ -620,7 +612,7 @@ class _TimerScreenState extends State<TimerScreen>
             if (focusing && pausing)
               _centeredAt(
                 key: const ValueKey('pause'),
-                y: math.max(size.height * 0.72, belowTop + 110 * s),
+                y: m.lowerY(belowTop),
                 child: Opacity(
                   opacity: runShown,
                   child: _PauseControl(
@@ -703,6 +695,94 @@ TextStyle _textStyle(BuildContext context, double size, FontWeight weight) =>
     );
 
 /// Fades [child] and lets it take touches only when [enabled].
+/// Where the timer screen puts the digits and the controls around them,
+/// for a screen of [size].
+///
+/// Portrait is laid out for a phone (about 360 × 740) and grows with the
+/// screen. Landscape (Samsung or iPad turned sideways, a desktop window)
+/// is laid out for about 560 × 350, so the clock fills the short side
+/// instead of shrinking to fit a portrait layout: the digits may share
+/// the top row with the corner buttons, and the controls sit closer.
+@immutable
+class StageMetrics {
+  const StageMetrics._({
+    required this.landscape,
+    required this.scale,
+    required this.idleY,
+    required this.runY,
+    required this.startY,
+    required this.runDigits,
+    required this.height,
+  });
+
+  factory StageMetrics.of(Size size) {
+    final landscape = size.width >= size.height * 1.2;
+    const topBarHeight = 56.0;
+    if (landscape) {
+      final s = math
+          .min(size.width / 560, size.height / 350)
+          .clamp(0.55, 2.0)
+          .toDouble();
+      final digits = 96 * s * 1.05;
+      final idleY = math.max(size.height * 0.28, digits / 2 + 4);
+      final below = idleY + digits / 2 + 8 * s;
+      return StageMetrics._(
+        landscape: true,
+        scale: s,
+        idleY: idleY,
+        runY: size.height * 0.30,
+        startY: math.max(size.height * 0.66, below + 112 * s),
+        runDigits: 0.95,
+        height: size.height,
+      );
+    }
+    final s = math
+        .min(size.width / 360, size.height / 740)
+        .clamp(0.55, 1.6)
+        .toDouble();
+    final digits = 96 * s * 1.05;
+    final idleY = math.max(size.height * 0.25, topBarHeight + digits / 2 + 4);
+    // Room for the task, the cycle line and the banner under the digits.
+    final below = idleY + digits / 2 + 8 * s;
+    return StageMetrics._(
+      landscape: false,
+      scale: s,
+      idleY: idleY,
+      runY: size.height * 0.44,
+      startY: math.max(size.height * 0.64, below + 150 * s),
+      runDigits: 0.86,
+      height: size.height,
+    );
+  }
+
+  final bool landscape;
+
+  /// How much larger than a phone in portrait everything around the clock
+  /// is drawn.
+  final double scale;
+
+  /// The digits' center while idle, and while a focus or break runs.
+  final double idleY;
+  final double runY;
+
+  /// The Start button's center.
+  final double startY;
+
+  /// The digits' size while running, against idle.
+  final double runDigits;
+
+  final double height;
+
+  double get digitsFont => 96 * scale;
+  double get digitsHeight => digitsFont * 1.05;
+
+  /// The pause or stop-break button: low on the screen, but under what
+  /// [belowTop] starts.
+  double lowerY(double belowTop, {double portrait = 0.72}) => landscape
+      ? math.max(height * 0.76, belowTop + 84 * scale)
+      : math.max(height * portrait, belowTop + 110 * scale);
+}
+
 class _Fade extends StatelessWidget {
   const _Fade({
     required this.opacity,

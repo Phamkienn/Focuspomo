@@ -10,18 +10,14 @@ void main() {
       TargetPlatform platform = TargetPlatform.iOS,
     ]) => UiScaleData.resolve(percent, size, platform);
 
-    test('automatic is larger on tablets, by their size', () {
-      expect(resolve(0, const Size(820, 1180)).factor, 1.3); // iPad
-      expect(resolve(0, const Size(1180, 820)).factor, 1.3); // turned
-      expect(resolve(0, const Size(744, 1133)).factor, 1.2); // iPad mini
-      expect(resolve(0, const Size(1032, 1376)).factor, 1.5); // iPad Pro 13"
+    test('automatic leaves every screen as it is', () {
+      // The timer grows with the screen by itself (StageMetrics).
+      expect(resolve(0, const Size(820, 1180)).factor, 1); // iPad
+      expect(resolve(0, const Size(1180, 820)).factor, 1); // turned
       expect(
         resolve(0, const Size(800, 1280), TargetPlatform.android).factor,
-        1.3,
+        1,
       );
-    });
-
-    test('automatic leaves phones and desktop windows as they are', () {
       expect(
         resolve(0, const Size(384, 832), TargetPlatform.android).factor,
         1,

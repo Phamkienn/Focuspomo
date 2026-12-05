@@ -23,9 +23,6 @@ class UiScaleData {
   /// are made for at least this much.
   static const minLogicalSide = 360.0;
 
-  /// What "Tự động" aims for on a tablet: a screen about this wide.
-  static const tabletSide = 620.0;
-
   /// The factor in use.
   final double factor;
 
@@ -37,23 +34,19 @@ class UiScaleData {
 
   /// For the choice [percent] (0: automatic) on a screen of [size], before
   /// any scaling, on [platform].
+  ///
+  /// "Tự động" is 100% everywhere (v0.7.0): the timer grows with the screen
+  /// by itself, in portrait and landscape (StageMetrics), so a tablet does
+  /// not need the whole interface larger. [platform] is kept for callers.
   factory UiScaleData.resolve(int percent, Size size, TargetPlatform platform) {
     final side = size.shortestSide;
     final max = math.max(1.0, _floorTo5(side / minLogicalSide));
-    // Tablets only: phones are already right, and a desktop window can be
-    // any size (choose a size by hand there).
-    final tablet =
-        side >= 600 &&
-        (platform == TargetPlatform.iOS || platform == TargetPlatform.android);
-    final auto = tablet
-        ? math.min(max, _roundTo5(side / tabletSide).clamp(1.0, 1.5))
-        : 1.0;
+    const auto = 1.0;
     final wanted = percent <= 0 ? auto : percent / 100;
     return UiScaleData(factor: math.min(wanted, max), auto: auto, max: max);
   }
 
   static double _floorTo5(double k) => (k * 20).floorToDouble() / 20;
-  static double _roundTo5(double k) => (k * 20).roundToDouble() / 20;
 
   /// 1.3 → "130%".
   static String percentText(double factor) => '${(factor * 100).round()}%';

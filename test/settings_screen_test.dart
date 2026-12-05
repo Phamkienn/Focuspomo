@@ -118,33 +118,36 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('the interface is larger on an iPad, and can be resized', (
+  testWidgets('an iPad keeps the normal size, and can be resized', (
     tester,
   ) async {
     Size laidOut() => MediaQuery.sizeOf(tester.element(find.byType(HomeShell)));
 
+    // "Tự động" no longer blows the whole interface up on a tablet: only the
+    // clock grows with the screen (see StageMetrics).
     final app = await launch(tester, size: const Size(820, 1180));
-    expect(laidOut().width, closeTo(820 / 1.3, 0.01));
+    expect(laidOut(), const Size(820, 1180));
     await openSettings(tester);
     await reveal(tester, find.text('Cỡ giao diện'));
     expect(
-      find.text('Đang là 130% trên máy này (máy tính bảng to hơn)'),
+      find.text('100%; đồng hồ tự to theo màn hình, cả khi xoay ngang'),
       findsOneWidget,
     );
 
+    // A larger size by hand still works.
     await tester.tap(find.text('Cỡ giao diện'));
     await settle(tester);
-    await tester.tap(find.text('100%').last);
+    await tester.tap(find.text('130%').last);
     await settle(tester);
-    expect(app.settings.value.uiScale, 100);
-    expect(laidOut(), const Size(820, 1180));
+    expect(app.settings.value.uiScale, 130);
+    expect(laidOut().width, closeTo(820 / 1.3, 0.01));
     // Still on Settings: changing the size keeps the screens as they were.
     expect(find.text('Cỡ giao diện'), findsOneWidget);
 
     await close(tester);
     final again = await launch(tester, size: const Size(820, 1180));
-    expect(again.settings.value.uiScale, 100);
-    expect(laidOut(), const Size(820, 1180));
+    expect(again.settings.value.uiScale, 130);
+    expect(laidOut().width, closeTo(820 / 1.3, 0.01));
     await close(tester);
   });
 

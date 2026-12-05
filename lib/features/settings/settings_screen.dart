@@ -52,8 +52,8 @@ class SettingsScreen extends StatelessWidget {
   /// smaller than chosen.
   static String uiScaleNote(int percent, UiScaleData scale) {
     if (percent == 0) {
-      return 'Đang là ${UiScaleData.percentText(scale.auto)} trên máy này '
-          '(máy tính bảng to hơn)';
+      return '${UiScaleData.percentText(scale.auto)}; đồng hồ tự to theo màn '
+          'hình, cả khi xoay ngang';
     }
     if (percent / 100 > scale.max) {
       return 'Màn hình này chỉ đủ chỗ đến '
