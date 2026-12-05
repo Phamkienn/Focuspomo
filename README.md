@@ -67,8 +67,10 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
   - Chặn app chắc hơn: dịch vụ chặn tự kiểm tra lại danh sách luôn cho phép (Điện thoại, Tin nhắn…), quên danh sách của phiên
     ngay khi phiên hết; Windows không bị treo theo chương trình bị treo.
   - Cài trên Samsung: Play Protect chặn vì Pomo dùng dịch vụ Trợ năng. Cách cài: [Play Protect chặn cài](#samsung-play-protect-chặn-cài).
-- **Phase 3** ✅ (v0.6.0, bản này): **Notion Schedule**.
-  - Kết nối database **Schedule** trong Notion, mỗi máy một integration riêng: [Kết nối Notion](#kết-nối-notion-schedule).
+- **Phase 3** ✅ (v0.6.0; bản sửa v0.6.1 là bản này): **Notion Schedule**.
+  - Kết nối database **Schedule** trong Notion, mỗi máy một connection riêng: [Kết nối Notion](#kết-nối-notion-schedule).
+  - **v0.6.1**: hướng dẫn trong app theo giao diện mới của Notion (Notion đổi "integration" thành **connection**, tạo ở
+    **Developer portal**); ô token nhận mọi dạng API token mới (không còn đòi bắt đầu bằng `ntn_`).
   - Nút **Hôm nay** (biểu tượng tờ lịch, góc trên bên trái đồng hồ): các buổi hôm nay, buổi trễ chưa xong, mục tiêu dài ngày
     (còn bao nhiêu ngày). Mỗi buổi tách thành các **block** từ to-do trong trang (ví dụ `Block 1 · Vocabulary (15–20 min)`),
     kèm **gợi ý chia cycle** theo số phút ghi trong block.
@@ -103,7 +105,7 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
 | Đẩy đống cà chua | Chạm vào đống, hoặc nghiêng/lật máy (Samsung, iPad). Máy nằm phẳng thì cà chua nằm dưới đáy |
 | Chữ và nút to hơn | **Cài đặt** → **Giao diện** → **Cỡ giao diện** |
 | Xem giờ mà không mở khoá | Bật màn hình lên: đếm giờ nằm trên màn hình khoá. Không thấy thì xem [mục này](#đếm-giờ-trên-màn-hình-khoá) |
-| Kết nối Notion | **Cài đặt** → **Notion** → **Notion Schedule**, làm theo 4 bước (mỗi máy một lần). Xem [mục này](#kết-nối-notion-schedule) |
+| Kết nối Notion | Tạo connection ở Developer portal trên trình duyệt, rồi **Cài đặt** → **Notion** → **Notion Schedule** → dán API token. Xem [mục này](#kết-nối-notion-schedule) |
 | Học theo lịch Notion | Nút **Hôm nay** (tờ lịch, góc trên bên trái) → **Bắt đầu cả buổi**, hoặc chạm một block để chạy riêng |
 | Đổi cách chia cycle của block | Trong **Hôm nay**, bấm ô `1×15m` bên phải block → chọn cách chia khác. Pomo nhớ cho lần sau |
 | Ra khỏi buổi đang chạy | Dừng (giữ để dừng), rồi bấm **Rời buổi này**. Chọn task khác cũng rời buổi |
@@ -161,22 +163,34 @@ Không có gì gửi ra ngoài máy: không dùng thông báo đẩy, chỉ Pomo
 
 ### Kết nối Notion Schedule
 
-Làm một lần **trên mỗi máy** (Samsung, iPad, Windows), mỗi máy một integration riêng: mất máy nào thì chỉ cần thu hồi token
-của máy đó. Trong app: **Cài đặt** → **Notion** → **Notion Schedule**, màn này có đủ các bước và nút chép địa chỉ.
+Notion gọi cái này là **connection** (trước đây là "integration") và tạo ở **Developer portal**. Làm trên **trình duyệt**
+(Chrome, Edge, Safari), đừng dùng app Notion. Phải là **chủ workspace** (Workspace Owner); workspace
+cá nhân của bạn thì bạn là chủ. Mỗi máy (Samsung, iPad, Windows) một connection riêng: mất máy nào thì chỉ xoá connection của
+máy đó. Trong app: **Cài đặt** → **Notion** → **Notion Schedule** có đủ các bước và nút chép địa chỉ.
 
-1. Trên trình duyệt, mở `notion.so/profile/integrations` → **New integration** → loại **Internal**. Đặt tên theo máy,
-   ví dụ `Pomo · Samsung`.
-2. Mục **Capabilities**: bật **Read content** và **Update content**; **tắt Insert content**; mục user chọn
-   **No user information**. Lưu.
-3. Mở database **Schedule** trong Notion → nút **•••** → **Connections** → chọn integration vừa tạo.
-   Chỉ Connect đúng database Schedule, **đừng** Connect trang cha chứa nó (integration sẽ thấy cả các trang khác;
-   Pomo kiểm tra và cảnh báo nếu thấy).
-4. Trong trang integration, chép **Internal Integration Secret** (bắt đầu bằng `ntn_`), dán vào ô trong Pomo → **Kiểm tra**.
-   Thấy **Cấu trúc đúng** và **Quyền vừa đủ** → **Kết nối**.
+**Trên máy tính, làm 3 lần (mỗi máy một connection):**
 
+1. Mở Chrome hoặc Edge, đăng nhập Notion, vào `app.notion.com/developers/connections`.
+   Tab **Developer connections** → **New connection**. Tên theo máy, ví dụ `Pomo · Samsung`.
+   **Authentication method**: chọn **API token** → **Create connection**.
+2. Tab **Configuration**, phần capabilities: bật **Read content** và **Update content**; tắt **Insert content** và các quyền
+   comment; user information chọn **No user information**. Token expiration để mặc định (**No expiration**); nếu chọn có hạn
+   thì hết hạn phải dán token mới.
+3. Tab **Content access** → **Edit access** → chọn đúng database **Schedule**. **Đừng** chọn trang cha chứa nó: connection sẽ
+   thấy cả các trang khác (Pomo kiểm tra và cảnh báo đỏ nếu thấy).
+
+**Trên từng máy:**
+
+4. Mở trình duyệt **của chính máy đó** (Samsung: Chrome hoặc Samsung Internet; iPad: Safari), đăng nhập Notion, vào lại
+   `app.notion.com/developers/connections` → chọn connection của máy đó → tab **Configuration** → **API token** → chép.
+   Nếu trình duyệt tự nhảy sang app Notion, mở trang bằng chế độ ẩn danh hoặc giữ lâu đường link → mở trong trình duyệt.
+5. Pomo → **Cài đặt** → **Notion** → **Notion Schedule** → dán vào ô **API token** → **Kiểm tra**. Thấy **Cấu trúc đúng** và
+   **Quyền vừa đủ** → **Kết nối**.
+
+**Đừng dùng Personal access token** (cũng ở Developer portal): loại đó dùng quyền của chính bạn, thấy toàn bộ Notion.
 Token chỉ nằm trong kho khoá của máy đó. **Không dán token vào chat, email hay ghi chú**, và không cần gửi cho ai.
-Đổi máy hoặc lộ token: vào trang integration ở bước 1 → chọn integration của máy đó → tạo lại secret hoặc xoá integration,
-rồi trong Pomo bấm **Ngắt kết nối** và làm lại bước 4.
+Lộ token hoặc mất máy: Developer portal → connection của máy đó → **Refresh** token (hoặc xoá connection), rồi trong Pomo bấm
+**Ngắt kết nối** và làm lại bước 4–5.
 
 **Pomo cần database Schedule có các cột** (tên đúng như dưới; cột khác như Assignee thì Pomo không đọc):
 
@@ -203,7 +217,7 @@ Bản cài nằm ở mục **Releases** của repo. Repo private nên phải **�
 | **Windows** | `pomo-…-windows-x64.zip` | Giải nén vào một thư mục, ví dụ `C:\Apps\Pomo` → chạy `pomo.exe`. Windows báo "Windows protected your PC" vì app chưa ký số → **More info** → **Run anyway**. |
 | **iPad** | `pomo-…-ipad-unsigned.ipa` | Cài từ Windows bằng **Sideloadly** + Apple ID miễn phí, ký lại mỗi 7 ngày. Xem [Cài trên iPad](#cài-trên-ipad-miễn-phí) ngay dưới. |
 
-Biết máy đang cài bản nào: **Cài đặt** → cuối trang, ví dụ `Phiên bản 0.6.0+30 · a1b2c3d`.
+Biết máy đang cài bản nào: **Cài đặt** → cuối trang, ví dụ `Phiên bản 0.6.1+30 · a1b2c3d`.
 
 ### Samsung: Play Protect chặn cài
 
@@ -235,9 +249,9 @@ miễn phí khi cài. Không cần máy Mac, không tốn tiền; đổi lại p
 
 **Lấy file `.ipa`**
 
-5. Trên GitHub: tab **Actions** → **Build iPad (unsigned .ipa)** → **Run workflow** (để *Use workflow from* là `main`). Ô *release-tag* gõ `v0.6.0`
+5. Trên GitHub: tab **Actions** → **Build iPad (unsigned .ipa)** → **Run workflow** (để *Use workflow from* là `main`). Ô *release-tag* gõ `v0.6.1`
    để file được đính luôn vào mục **Releases** của bản đó. Chờ khoảng 15–25 phút.
-6. Tải `pomo-0.6.0-…-ipad-unsigned.ipa` ở **Releases** (hoặc trong lần chạy workflow, mục *Artifacts*, giữ 14 ngày).
+6. Tải `pomo-0.6.1-…-ipad-unsigned.ipa` ở **Releases** (hoặc trong lần chạy workflow, mục *Artifacts*, giữ 14 ngày).
 
 **Cài**
 
@@ -267,8 +281,8 @@ miễn phí khi cài. Không cần máy Mac, không tốn tiền; đổi lại p
 | Workflow | Chạy khi | Kết quả |
 |---|---|---|
 | **CI** | Mỗi lần push | Quét secret, kiểm tra chỉ có đường mạng tới `api.notion.com`, kiểm tra code, test, build APK (mở lần chạy → mục *Artifacts*) |
-| **Release** | Bấm tay: tab **Actions** → **Release** → **Run workflow** → gõ phiên bản ghi trong `pubspec.yaml` (bản này: `v0.6.0`). Gõ sai thì workflow dừng và báo số đúng | APK + bản Windows → mục **Releases** |
-| **Build iPad** | Bấm tay, ô *release-tag* gõ tag cần đính (ví dụ `v0.6.0`) | File `.ipa` (máy macOS tốn quota gấp ~10 lần nên không chạy tự động). Cài: [Cài trên iPad](#cài-trên-ipad-miễn-phí) |
+| **Release** | Bấm tay: tab **Actions** → **Release** → **Run workflow** → gõ phiên bản ghi trong `pubspec.yaml` (bản này: `v0.6.1`). Gõ sai thì workflow dừng và báo số đúng | APK + bản Windows → mục **Releases** |
+| **Build iPad** | Bấm tay, ô *release-tag* gõ tag cần đính (ví dụ `v0.6.1`) | File `.ipa` (máy macOS tốn quota gấp ~10 lần nên không chạy tự động). Cài: [Cài trên iPad](#cài-trên-ipad-miễn-phí) |
 | **Create Android release key** | Bấm tay, **chỉ một lần** (các bước ở [SECURITY.md](SECURITY.md)) | Tạo khoá ký Android, lưu vào secret, kèm bản sao lưu mã hoá cho bạn giữ |
 
 ## Cấu trúc

@@ -24,9 +24,10 @@ String notionStatusText(NotionController notion) {
       : 'Đã kết nối · sync lúc ${hourMinute(at.toLocal())}';
 }
 
-/// Where the integration is made. Written without a scheme: the app holds
-/// no web address but Notion's API.
-const integrationsPage = 'notion.so/profile/integrations';
+/// Notion's Developer portal, where a connection and its API token are
+/// made. Written without a scheme: the app holds no web address but
+/// Notion's API (tool/check_network.sh).
+const developerPortal = 'app.notion.com/developers/connections';
 
 /// Connect this device to the Notion Schedule, see what it synced, or
 /// disconnect it.
@@ -89,10 +90,12 @@ class _SetupState extends State<_Setup> {
   }
 
   Future<void> _run({String? sourceId}) async {
-    final token = _token.text.trim();
-    if (!NotionController.tokenLooksRight(token)) {
+    final token = NotionController.cleanToken(_token.text);
+    if (token == null) {
       setState(() {
-        _error = 'Token phải bắt đầu bằng ntn_ (bản cũ: secret_).';
+        _error =
+            'Chưa giống API token. Chép cả ô API token trong tab '
+            'Configuration của connection (không có dấu cách).';
         _check = null;
       });
       return;
@@ -111,8 +114,9 @@ class _SetupState extends State<_Setup> {
   }
 
   Future<void> _connect(ConnectCheck check) async {
+    final token = NotionController.cleanToken(_token.text);
+    if (token == null) return;
     setState(() => _busy = true);
-    final token = _token.text.trim();
     _token.clear();
     await widget.notion.connect(token, check);
     if (mounted) setState(() => _busy = false);
@@ -135,15 +139,18 @@ class _SetupState extends State<_Setup> {
               children: [
                 _Step(
                   number: 1,
-                  title: 'Tạo integration riêng cho máy này',
+                  title: 'Tạo connection cho máy này',
                   body:
-                      'Mở $integrationsPage (trên trình duyệt) > New integration '
-                      '> loại Internal. Đặt tên theo máy, ví dụ “Pomo · Samsung”, '
-                      '“Pomo · iPad”, “Pomo · Windows”.',
+                      'Mở $developerPortal bằng trình duyệt (Chrome, Safari, '
+                      'Edge; đừng dùng app Notion) và đăng nhập Notion. '
+                      'Tab Developer connections > New connection. Đặt tên theo '
+                      'máy, ví dụ “Pomo · Samsung”. Authentication method: '
+                      'API token > Create connection. Chỉ chủ workspace '
+                      '(Workspace Owner) mới tạo được.',
                   trailing: TextButton.icon(
                     onPressed: () {
                       Clipboard.setData(
-                        const ClipboardData(text: integrationsPage),
+                        const ClipboardData(text: developerPortal),
                       );
                       ScaffoldMessenger.of(context)
                         ..hideCurrentSnackBar()
@@ -159,25 +166,29 @@ class _SetupState extends State<_Setup> {
                   number: 2,
                   title: 'Chỉ cho quyền cần thiết',
                   body:
-                      'Capabilities: bật Read content và Update content. Tắt '
-                      'Insert content, và chọn “No user information”.',
+                      'Tab Configuration, phần Capabilities: bật Read content và '
+                      'Update content; tắt Insert content và các quyền comment; '
+                      'User information chọn “No user information”.',
                 ),
                 const _Step(
                   number: 3,
-                  title: 'Chỉ Connect đúng database Schedule',
+                  title: 'Chỉ cho thấy database Schedule',
                   body:
-                      'Mở database Schedule trong Notion > nút ••• > Connections '
-                      '> chọn integration vừa tạo. Đừng Connect trang cha chứa '
-                      'Schedule: như thế integration thấy cả các trang khác.',
+                      'Tab Content access > Edit access > chọn đúng database '
+                      'Schedule. Đừng chọn trang cha chứa Schedule: như thế '
+                      'connection thấy cả các trang khác.',
                 ),
                 const _Step(
                   number: 4,
-                  title: 'Dán token vào đây',
+                  title: 'Dán API token vào đây',
                   body:
-                      'Trong trang integration, chép “Internal Integration '
-                      'Secret” (bắt đầu bằng ntn_). Token chỉ lưu trong kho bảo '
-                      'mật của máy này, không nằm trong file hay bản sao lưu nào '
-                      'của app. Đừng gửi token qua chat hay email.',
+                      'Tab Configuration > API token > chép, rồi dán vào ô dưới. '
+                      'Bước 1–3 làm trên máy tính cho nhanh; bước này thì mở lại '
+                      'trang ở bước 1 bằng trình duyệt của chính máy này. Token '
+                      'chỉ lưu trong kho bảo mật của máy, không nằm trong file '
+                      'hay bản sao lưu nào của app. Đừng gửi token qua chat hay '
+                      'email, và đừng dùng Personal access token (loại đó thấy '
+                      'toàn bộ Notion của bạn).',
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -190,8 +201,8 @@ class _SetupState extends State<_Setup> {
                   autofillHints: const [],
                   onSubmitted: (_) => _run(),
                   decoration: InputDecoration(
-                    labelText: 'Token của integration',
-                    hintText: 'ntn_…',
+                    labelText: 'API token của connection',
+                    hintText: 'Dán API token',
                     errorText: _error,
                     errorMaxLines: 3,
                     border: const OutlineInputBorder(),
@@ -235,8 +246,8 @@ class _SetupState extends State<_Setup> {
             const _Message(
               ok: false,
               text:
-                  'Integration chưa thấy database nào. Làm lại bước 3 '
-                  '(Connections trong database Schedule).',
+                  'Connection chưa thấy database nào. Làm lại bước 3 '
+                  '(Content access > Edit access > chọn Schedule).',
             )
           else
             _CheckResult(
@@ -360,7 +371,7 @@ class _ChooseSource extends StatelessWidget {
       children: [
         const GroupRow(
           icon: Icons.help_outline_rounded,
-          title: 'Integration thấy nhiều database',
+          title: 'Connection thấy nhiều database',
           subtitle: 'Chọn database Schedule',
         ),
         for (final source in check.sources)
@@ -509,7 +520,7 @@ class _Connected extends StatelessWidget {
         content: const Text(
           'Token bị xoá khỏi máy này và app thôi đọc Schedule. Lịch sử tập '
           'trung vẫn giữ nguyên. Nếu không dùng nữa, hãy xoá luôn '
-          'integration của máy này trong Notion.',
+          'connection của máy này trong Developer portal của Notion.',
         ),
         actions: [
           TextButton(
@@ -612,8 +623,8 @@ class _Connected extends StatelessWidget {
               icon: Icons.key_rounded,
               title: 'Token trong kho bảo mật của máy',
               subtitle:
-                  'Mất máy: xoá integration của máy đó trong Notion, các máy '
-                  'khác vẫn chạy',
+                  'Mất máy: xoá connection của máy đó trong Developer '
+                  'portal, các máy khác vẫn chạy',
             ),
             GroupRow(
               icon: Icons.link_off_rounded,

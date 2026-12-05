@@ -277,7 +277,7 @@ class AccessReport {
       if (otherSources.isNotEmpty) '${otherSources.length} database khác',
       if (otherPages > 0) '$otherPages trang ngoài Schedule',
     ];
-    return 'Integration thấy thêm ${parts.join(' và ')}.';
+    return 'Connection thấy thêm ${parts.join(' và ')}.';
   }
 }
 

@@ -357,9 +357,37 @@ class NotionController extends ChangeNotifier
 
   // Connecting -------------------------------------------------------------------
 
-  /// Internal integration tokens start with ntn_ (older ones: secret_).
-  static bool tokenLooksRight(String token) =>
-      RegExp(r'^(ntn|secret)_[A-Za-z0-9]{20,120}$').hasMatch(token.trim());
+  /// The token to send, or null when [raw] is surely not a Notion token.
+  ///
+  /// Notion asks apps to treat tokens as opaque (no fixed prefix or
+  /// length; older ones start with ntn_ or secret_), so this only catches
+  /// mistakes before anything is sent: empty, too short, spaces inside, a
+  /// link, or another service's key. A leading "Bearer " is dropped.
+  static String? cleanToken(String raw) {
+    var token = raw.trim();
+    if (token.toLowerCase().startsWith('bearer ')) {
+      token = token.substring(7).trim();
+    }
+    if (!_tokenShape.hasMatch(token)) return null;
+    if (_pastedLink.hasMatch(token) || _otherKeys.hasMatch(token)) return null;
+    return token;
+  }
+
+  static bool tokenLooksRight(String raw) => cleanToken(raw) != null;
+
+  /// Printable, no spaces: also keeps it safe in an HTTP header.
+  static final _tokenShape = RegExp(r'^[\x21-\x7E]{20,2048}$');
+
+  /// A web address pasted by mistake (the app's own copy button copies
+  /// the Developer portal's address).
+  static final _pastedLink = RegExp(
+    r'^[A-Za-z][\w+.-]*:/|notion\.(so|com|site)/',
+  );
+
+  /// Keys of other services, so they are never sent to Notion by mistake.
+  static final _otherKeys = RegExp(
+    r'^(gh[pousr]_|github_pat_|glpat-|sk-|sk_live_|xox[abpr]-|AKIA|AIza)',
+  );
 
   NotionApi _api(String token) => NotionApi(
     _Guarded(_transport(), () => _disposed),
@@ -372,7 +400,7 @@ class NotionController extends ChangeNotifier
   /// with the right columns, and whether it sees more than it should.
   /// Saves nothing.
   Future<ConnectCheck> check(String token, {String? sourceId}) async {
-    final api = _api(token.trim());
+    final api = _api(cleanToken(token) ?? token.trim());
     try {
       final rawSources = await api.search('data_source');
       final sources = [for (final s in rawSources) ?NotionSource.from(s)];
@@ -415,7 +443,7 @@ class NotionController extends ChangeNotifier
     final chosen = check.chosen;
     final schema = check.schema;
     if (chosen == null || schema == null || !schema.ok) return;
-    await _tokens.write(token.trim());
+    await _tokens.write(cleanToken(token) ?? token.trim());
     if (_disposed) return;
     final access = check.access;
     _link = NotionLink(

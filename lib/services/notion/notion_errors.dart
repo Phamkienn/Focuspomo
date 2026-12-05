@@ -50,9 +50,11 @@ class NotionException implements Exception {
   /// For the user, in Vietnamese.
   String get message => switch (kind) {
     NotionErrorKind.unauthorized =>
-      'Token không đúng hoặc integration đã bị xoá. Hãy kết nối lại.',
+      'Token không đúng, đã hết hạn, hoặc connection đã bị xoá. Hãy dán '
+          'API token mới (Developer portal > connection > Configuration).',
     NotionErrorKind.noAccess =>
-      'Integration chưa được Connect với trang này trong Notion.',
+      'Connection chưa được cho thấy trang này (Developer portal > '
+          'connection > Content access).',
     NotionErrorKind.rateLimited => 'Notion đang bận, app sẽ thử lại sau.',
     NotionErrorKind.invalid =>
       'Notion không nhận yêu cầu${code == null ? '' : ' ($code)'}.',

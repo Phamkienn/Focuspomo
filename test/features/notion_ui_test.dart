@@ -82,12 +82,12 @@ void main() {
     expect(find.byType(NotionScreen), findsOneWidget);
 
     // A wrong-looking token is caught before anything is sent.
-    await tester.enterText(find.byType(TextField), 'hello');
+    await tester.enterText(find.byType(TextField), 'hello there');
     await tester.ensureVisible(find.text('Kiểm tra'));
     await tester.pump();
     await tester.tap(find.text('Kiểm tra'));
     await settle(tester);
-    expect(find.textContaining('Token phải bắt đầu bằng ntn_'), findsOneWidget);
+    expect(find.textContaining('Chưa giống API token'), findsOneWidget);
     expect(device.notion.sent, isEmpty);
 
     await tester.enterText(find.byType(TextField), FakeSchedule.token);

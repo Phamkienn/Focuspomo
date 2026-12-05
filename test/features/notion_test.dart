@@ -74,21 +74,33 @@ void main() {
   }
 
   group('connecting', () {
-    test('tokens are checked for their shape before anything is sent', () {
-      expect(NotionController.tokenLooksRight(FakeSchedule.token), isTrue);
-      expect(
-        NotionController.tokenLooksRight(' ${FakeSchedule.token}\n'),
-        isTrue,
-      );
-      expect(NotionController.tokenLooksRight('secret_${'x' * 43}'), isTrue);
+    test('tokens are opaque; only sure mistakes are caught', () {
+      String? clean(String raw) => NotionController.cleanToken(raw);
+      final token = FakeSchedule.token;
+      expect(clean(token), token);
+      expect(clean(' $token\n'), token);
+      expect(clean('Bearer $token'), token);
+      expect(clean('secret_${'x' * 43}'), isNotNull);
+      // Notion's newer API tokens have no fixed prefix or alphabet.
+      for (final shape in [
+        'eyJ${'a' * 30}.eyJ${'b' * 60}.${'c-_' * 20}',
+        '${'Ab9+/' * 10}==',
+        'ntn_${'a' * 200}',
+      ]) {
+        expect(clean(shape), shape);
+      }
       for (final bad in [
         '',
         'ntn_short',
-        'Bearer ntn_${'a' * 40}',
+        'ntn_${'a' * 20} ${'b' * 20}',
+        'ntn_${'a' * 20}\n${'b' * 20}',
+        'app.notion.com/developers/connections',
+        'https://app.notion.com/developers/connections/${'a' * 32}',
         'ghp_${'a' * 36}',
-        'ntn_${'a' * 40}/x',
+        'sk-${'a' * 40}',
+        'x' * 3000,
       ]) {
-        expect(NotionController.tokenLooksRight(bad), isFalse, reason: bad);
+        expect(clean(bad), isNull, reason: bad);
       }
     });
 

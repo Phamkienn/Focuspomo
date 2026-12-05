@@ -57,8 +57,11 @@
      đổi **Status** của một buổi, **tick một to-do**. Lệnh xoá, đổi tên, tạo trang hay sửa nội dung bị chặn ngay trong code
      (test kiểm tra). Trước khi ghi, app đọc lại để chắc trang đó nằm trong Schedule và to-do đó thuộc đúng buổi;
      chỉ đặt Done khi mọi to-do đã tick. Tắt "Ghi tiến độ vào Notion" thì app chỉ đọc.
-   - **Mỗi máy một integration token**, quyền Read + Update content (không Insert, không thông tin người dùng),
-     chỉ Connect database Schedule. App kiểm tra và báo nếu integration thấy trang nằm ngoài Schedule.
+   - **Mỗi máy một connection** (Notion trước đây gọi là integration) với API token riêng, quyền Read + Update content
+     (không Insert, không comment, không thông tin người dùng), Content access chỉ có database Schedule.
+     App kiểm tra và báo nếu connection thấy trang nằm ngoài Schedule. **Không dùng Personal access token**: loại đó mang
+     quyền của chính bạn và thấy toàn bộ Notion. Ô token chỉ chặn những thứ chắc chắn không phải token (link, khoá của
+     dịch vụ khác, có dấu cách), vì Notion không cố định dạng token.
      Token chỉ nằm trong **kho khoá của máy** (Android Keystore; iPad Keychain, chỉ máy này, không lên iCloud;
      Windows DPAPI gắn với tài khoản Windows), không trong database của app, log hay thông báo lỗi;
      ngắt kết nối là xoá token.
@@ -137,7 +140,7 @@ Xong thì xoá thư mục vừa giải nén và lịch sử clipboard (**Win + V
 
 | Bị lộ | Làm ngay |
 |---|---|
-| Token Notion | Vào trang quản lý integration của Notion (`notion.so/profile/integrations`) → chọn integration của máy đó → tạo lại secret hoặc xoá integration |
+| Token Notion | Developer portal của Notion (`app.notion.com/developers/connections`) → connection của máy đó → **Refresh** token hoặc xoá connection |
 | Khoá ký Android | Xoá 4 secret `ANDROID_*`, làm lại mục "Tạo khoá" ở trên, gỡ app cũ rồi cài bản mới |
 | Tài khoản GitHub | Đổi mật khẩu, xem lại Settings → Sessions, gỡ token và app lạ |
 

@@ -269,4 +269,7 @@ Vd buổi W1 · Part 5+6, nếu chọn 1×20m + 1×15m + 2×20m: 4 cycle, 75 ph�
    chặn app chắc hơn, hướng dẫn cài khi Play Protect chặn.
 10. ✅ Phase 3 (v0.6.0): Notion Schedule. Bạn tạo integration Notion cho từng máy (app hướng dẫn trong
    **Cài đặt** → **Notion**); từ bản này app có quyền Internet, chỉ tới `api.notion.com`.
+   v0.6.1: Notion đổi "integration" thành **connection**, tạo ở **Developer portal**
+   (`app.notion.com/developers/connections`, chỉ trên trình duyệt, cần là chủ workspace); hướng dẫn và ô token theo cách mới.
+   Các chỗ còn ghi "integration" trong tài liệu này nghĩa là connection.
 11. Tiếp theo: Phase 4, nhiều thiết bị (Focus Log trên Notion, cà chua + thống kê giống nhau trên cả 3 máy).
