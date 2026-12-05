@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pomo/core/dates.dart';
 import 'package:pomo/domain/focus_session.dart';
 import 'package:pomo/features/summary/summary_stats.dart';
 
@@ -107,6 +108,65 @@ void main() {
     expect(streak([...days, DateTime(2026, 12, 4, 8)], today), 4);
     expect(streak([DateTime(2026, 12, 2, 9)], today), 0);
     expect(streak([], today), 0);
+  });
+
+  group('day start hour', () {
+    test('late at night still counts for the day before', () {
+      expect(
+        logicalDay(DateTime(2026, 12, 5, 2, 30), 4),
+        DateTime(2026, 12, 4),
+      );
+      expect(
+        logicalDay(DateTime(2026, 12, 5, 3, 59), 4),
+        DateTime(2026, 12, 4),
+      );
+      expect(logicalDay(DateTime(2026, 12, 5, 4), 4), DateTime(2026, 12, 5));
+      expect(logicalDay(DateTime(2026, 12, 5, 2, 30)), DateTime(2026, 12, 5));
+      // Across a month and a year.
+      expect(logicalDay(DateTime(2027, 1, 1, 1), 4), DateTime(2026, 12, 31));
+      expect(dayBegins(DateTime(2026, 12, 4), 4), DateTime(2026, 12, 4, 4));
+    });
+
+    test('periods run from that hour to that hour', () {
+      final day = Period.of(SummarySpan.day, friday, dayStartHour: 4);
+      expect(
+        (day.start, day.end),
+        (DateTime(2026, 12, 4, 4), DateTime(2026, 12, 5, 4)),
+      );
+      expect(day.previous.start, DateTime(2026, 12, 3, 4));
+      expect(day.next.dayStartHour, 4);
+      final week = Period.of(SummarySpan.week, friday, dayStartHour: 4);
+      expect(
+        (week.start, week.end),
+        (DateTime(2026, 11, 30, 4), DateTime(2026, 12, 7, 4)),
+      );
+      expect(Period.of(SummarySpan.day, friday).start, DateTime(2026, 12, 4));
+    });
+
+    test('a session after midnight adds to the day before', () {
+      final sessions = [
+        s('a', DateTime(2026, 12, 4, 22), 25),
+        s('b', DateTime(2026, 12, 5, 1, 30), 25),
+        s('c', DateTime(2026, 12, 5, 9), 25),
+      ];
+      final late = PeriodStats(sessions, dayStartHour: 4);
+      expect(late.secondsOn(DateTime(2026, 12, 4)), 50 * 60);
+      expect(late.secondsOn(DateTime(2026, 12, 5)), 25 * 60);
+      final plain = PeriodStats(sessions);
+      expect(plain.secondsOn(DateTime(2026, 12, 4)), 25 * 60);
+      expect(plain.secondsOn(DateTime(2026, 12, 5)), 50 * 60);
+    });
+
+    test('a night owl keeps the streak', () {
+      final today = DateTime(2026, 12, 4);
+      final starts = [
+        DateTime(2026, 12, 2, 23),
+        DateTime(2026, 12, 4, 1), // the night of the 3rd
+        DateTime(2026, 12, 4, 9),
+      ];
+      expect(streak(starts, today, dayStartHour: 4), 3);
+      expect(streak(starts, today), 1);
+    });
   });
 
   test('grid steps keep to four lines', () {

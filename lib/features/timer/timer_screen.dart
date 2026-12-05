@@ -176,6 +176,16 @@ class _TimerScreenState extends State<TimerScreen>
     _timer!.start();
   }
 
+  void _pause(AppSettings settings) {
+    if (settings.haptics) HapticFeedback.selectionClick();
+    _timer!.pause();
+  }
+
+  void _resume(AppSettings settings) {
+    if (settings.haptics) HapticFeedback.mediumImpact();
+    _timer!.resume();
+  }
+
   void _stopFocus() {
     final saved = _timer!.stopFocus();
     if (!saved) {
@@ -212,6 +222,7 @@ class _TimerScreenState extends State<TimerScreen>
                       tilt: settings.tilt ? _deviceTilt : const NoTilt(),
                       haptics: settings.haptics,
                       firstWeekday: settings.firstWeekday,
+                      dayStartHour: settings.dayStartHour,
                     ),
                   ),
                   // The pile steps back behind a plain background while the
@@ -293,6 +304,14 @@ class _TimerScreenState extends State<TimerScreen>
         final halfDigits = digitsHeight * digitsScale / 2;
         final belowTop = digitsY + halfDigits + 8 * s;
         final idle = _phase == TimerPhase.idle && !_adjusting;
+        final focusing = _phase == TimerPhase.focus;
+        final paused = focusing && state.isPaused;
+        final rules = timer.rules;
+        // No pause button in exam mode or with pausing turned off.
+        final pausing =
+            !timer.task.examMode &&
+            rules.maxPauses > 0 &&
+            rules.pauseMinutes > 0;
 
         if (_phase == TimerPhase.focusDone) {
           _doneCard = _DoneCard(timer: timer, size: size, scale: s);
@@ -338,6 +357,25 @@ class _TimerScreenState extends State<TimerScreen>
                   ),
                 ),
               ),
+            if (runningShown > 0 && _running == TimerPhase.focus)
+              Positioned(
+                key: const ValueKey('paused-label'),
+                left: 0,
+                right: 0,
+                top: 0,
+                height: digitsY - halfDigits,
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: AnimatedOpacity(
+                    opacity: paused ? runningShown : 0,
+                    duration: const Duration(milliseconds: 250),
+                    child: Text(
+                      'Tạm dừng',
+                      style: _textStyle(context, 20 * s, FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ),
             _centeredAt(
               key: const ValueKey('digits'),
               y: digitsY,
@@ -353,18 +391,25 @@ class _TimerScreenState extends State<TimerScreen>
                         enabled: _phase == TimerPhase.idle,
                         adjusting: _adjusting,
                         onTap: _adjusting ? _closeRuler : _openRuler,
-                        child: RollingClock(
-                          text: _adjusting
-                              ? formatClock(Duration(minutes: _draft))
-                              : _digitsText(timer),
-                          roll: _roll && !_adjusting,
-                          style: TextStyle(
-                            fontSize: digitsFont,
-                            fontWeight: FontWeight.w800,
-                            height: 1.05,
-                            letterSpacing: -1.5 * s,
-                            color: context.pomo.textPrimary,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                        // Paused: the digits stand still and step back.
+                        child: AnimatedOpacity(
+                          opacity: paused ? 0.4 : 1,
+                          duration: const Duration(milliseconds: 250),
+                          child: RollingClock(
+                            text: _adjusting
+                                ? formatClock(Duration(minutes: _draft))
+                                : _digitsText(timer),
+                            roll: _roll && !_adjusting,
+                            style: TextStyle(
+                              fontSize: digitsFont,
+                              fontWeight: FontWeight.w800,
+                              height: 1.05,
+                              letterSpacing: -1.5 * s,
+                              color: context.pomo.textPrimary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -509,6 +554,25 @@ class _TimerScreenState extends State<TimerScreen>
                     haptics: settings.haptics,
                     onStop: _stopFocus,
                     child: const SizedBox.expand(),
+                  ),
+                ),
+              ),
+            // Above the hold layer, so a tap here pauses instead of holding.
+            if (focusing && pausing)
+              _centeredAt(
+                key: const ValueKey('pause'),
+                y: math.max(size.height * 0.72, belowTop + 110 * s),
+                child: Opacity(
+                  opacity: runShown,
+                  child: _PauseControl(
+                    paused: paused,
+                    canPause: timer.canPause,
+                    pausesLeft: timer.pausesLeft,
+                    pauseMinutes: rules.pauseMinutes,
+                    pauseLeft: timer.pauseLeft,
+                    scale: s,
+                    onPause: () => _pause(settings),
+                    onResume: () => _resume(settings),
                   ),
                 ),
               ),
@@ -774,6 +838,75 @@ class _FocusDetails extends StatelessWidget {
             size: 10 * s,
           ),
         ],
+      ],
+    );
+  }
+}
+
+/// During focus: "Pause" with the pauses left, or while paused, "Resume"
+/// and when the countdown goes on by itself.
+class _PauseControl extends StatelessWidget {
+  const _PauseControl({
+    required this.paused,
+    required this.canPause,
+    required this.pausesLeft,
+    required this.pauseMinutes,
+    required this.pauseLeft,
+    required this.scale,
+    required this.onPause,
+    required this.onResume,
+  });
+
+  final bool paused;
+  final bool canPause;
+  final int pausesLeft;
+  final int pauseMinutes;
+  final Duration pauseLeft;
+  final double scale;
+  final VoidCallback onPause;
+  final VoidCallback onResume;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = scale;
+    final caption = _textStyle(context, 14 * s, FontWeight.w700);
+    if (paused) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _Pill(
+            label: 'Tiếp tục',
+            onPressed: onResume,
+            scale: s,
+            primary: true,
+          ),
+          SizedBox(height: 10 * s),
+          Text('Tự chạy tiếp sau ${formatClock(pauseLeft)}', style: caption),
+        ],
+      );
+    }
+    if (!canPause) {
+      return Text(
+        'Đã hết lượt tạm dừng',
+        style: caption.copyWith(color: caption.color?.withValues(alpha: 0.6)),
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _Pill(
+          label: 'Tạm dừng',
+          onPressed: onPause,
+          scale: s * 0.85,
+          minWidth: 0,
+        ),
+        SizedBox(height: 10 * s),
+        Text(
+          'còn $pausesLeft lần · tối đa $pauseMinutes phút',
+          style: caption.copyWith(
+            color: caption.color?.withValues(alpha: 0.75),
+          ),
+        ),
       ],
     );
   }

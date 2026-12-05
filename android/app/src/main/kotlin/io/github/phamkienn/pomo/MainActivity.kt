@@ -33,6 +33,7 @@ class MainActivity : FlutterActivity() {
                             if (endMs == null) {
                                 result.error("bad_args", "endMs is missing", null)
                             } else {
+                                val pauseUntilMs = call.argument<Number>("pauseUntilMs")?.toLong()
                                 PomoNotifier.schedule(
                                     this,
                                     endMs = endMs,
@@ -40,6 +41,15 @@ class MainActivity : FlutterActivity() {
                                     runningText = call.argument<String>("runningText") ?: "",
                                     doneTitle = call.argument<String>("doneTitle") ?: "",
                                     doneBody = call.argument<String>("doneBody") ?: "",
+                                    pause = pauseUntilMs?.let {
+                                        PomoNotifier.Pause(
+                                            untilMs = it,
+                                            title = call.argument<String>("pauseTitle") ?: "",
+                                            body = call.argument<String>("pauseBody") ?: "",
+                                            runningTitle = call.argument<String>("resumedTitle") ?: "",
+                                            runningText = call.argument<String>("resumedText") ?: "",
+                                        )
+                                    },
                                 )
                                 result.success(null)
                             }

@@ -47,6 +47,23 @@ class Harness {
       _apply(engine.skipRest(state, task, clock.now(), newSessionId: _id()));
   void stopRest() => _apply(engine.stopRest(state));
 
+  var rules = const TimerRules();
+  bool get canPause => engine.canPause(state, task, rules);
+  void pause() => _apply(engine.pause(state, task, rules, clock.now()));
+  void resume() => _apply(engine.resume(state, clock.now()));
+
+  /// Ticks with auto-continue on.
+  void autoTickAfter(Duration d) {
+    clock.advance(d);
+    _apply(
+      engine.tick(
+        state,
+        clock.now(),
+        auto: AutoContinue(task: task, newSessionId: _id),
+      ),
+    );
+  }
+
   /// Lets the running segment run to its end.
   void runToEnd() => tickAfter(state.remaining(clock.now()));
 
@@ -288,6 +305,221 @@ void main() {
     expect(h.state.remaining(h.clock.now()), const Duration(minutes: 25));
   });
 
+  group('pause', () {
+    test('the countdown stands still while paused', () {
+      final h = Harness(study)..start();
+      h.tickAfter(const Duration(minutes: 10));
+      h.pause();
+      expect(h.state.isPaused, isTrue);
+      expect(h.state.pauses, 1);
+      h.tickAfter(const Duration(minutes: 3));
+      expect(h.state.remaining(h.clock.now()), const Duration(minutes: 15));
+      expect(h.state.pauseLeft(h.clock.now()), const Duration(minutes: 2));
+
+      h.resume();
+      expect(h.state.isPaused, isFalse);
+      expect(h.state.pausedSeconds, 3 * 60);
+      expect(h.state.remaining(h.clock.now()), const Duration(minutes: 15));
+      h.runToEnd();
+      final r = h.recorded.single;
+      expect(r.result, SessionResult.completed);
+      expect(r.focusedSeconds, 25 * 60);
+      // The session spans the pause, but it does not count as focus.
+      expect(r.end.difference(r.start), const Duration(minutes: 28));
+      expect((r.pauses, r.pausedSeconds), (1, 3 * 60));
+    });
+
+    test('a pause that runs out resumes by itself, with an alert', () {
+      final h = Harness(study)..start();
+      h.tickAfter(const Duration(minutes: 5));
+      h.pause();
+      h.tickAfter(const Duration(minutes: 7));
+      expect(h.state.isPaused, isFalse);
+      expect(h.events.whereType<PauseEnded>(), hasLength(1));
+      // 5 minutes of pause; the 2 minutes after it counted as focus.
+      expect(h.state.pausedSeconds, 5 * 60);
+      expect(h.state.remaining(h.clock.now()), const Duration(minutes: 18));
+    });
+
+    test('a long absence: the pause runs out, then the cycle ends', () {
+      final h = Harness(study)..start();
+      h.tickAfter(const Duration(minutes: 5));
+      h.pause();
+      h.tickAfter(const Duration(hours: 2));
+      expect(h.state.phase, TimerPhase.focusDone);
+      final r = h.recorded.single;
+      // Ended where it would have: 25 min of focus plus the 5 min pause.
+      expect(r.end.difference(r.start), const Duration(minutes: 30));
+      expect((r.pauses, r.pausedSeconds), (1, 5 * 60));
+    });
+
+    test('at most maxPauses per cycle, and never in exam mode', () {
+      final h = Harness(study)..start();
+      for (var i = 0; i < 2; i++) {
+        expect(h.canPause, isTrue);
+        h.pause();
+        expect(h.canPause, isFalse, reason: 'already paused');
+        h.tickAfter(const Duration(minutes: 1));
+        h.resume();
+      }
+      expect(h.canPause, isFalse);
+      h.pause();
+      expect(h.state.isPaused, isFalse);
+      expect(h.state.pauses, 2);
+
+      // The next cycle starts with a fresh allowance.
+      h.runToEnd();
+      h.skipRest();
+      expect(h.state.pauses, 0);
+      expect(h.canPause, isTrue);
+
+      final exam = Harness(study.copyWith(examMode: true))..start();
+      expect(exam.canPause, isFalse);
+      exam.pause();
+      expect(exam.state.isPaused, isFalse);
+    });
+
+    test('rules: 0 pauses or 0 minutes turn pausing off', () {
+      final h = Harness(study)..start();
+      h.rules = const TimerRules(maxPauses: 0);
+      expect(h.canPause, isFalse);
+      h.rules = const TimerRules(pauseMinutes: 0);
+      expect(h.canPause, isFalse);
+      h.rules = const TimerRules(maxPauses: 1, pauseMinutes: 10);
+      h.pause();
+      expect(h.state.pauseLeft(h.clock.now()), const Duration(minutes: 10));
+    });
+
+    test('no pausing during a break or before starting', () {
+      final h = Harness(study);
+      expect(h.canPause, isFalse);
+      h.start();
+      h.runToEnd();
+      expect(h.canPause, isFalse);
+      h.startRest();
+      expect(h.canPause, isFalse);
+    });
+
+    test('hold to stop while paused: the pause is not focus time', () {
+      final h = Harness(study)..start();
+      h.tickAfter(const Duration(minutes: 4));
+      h.pause();
+      h.tickAfter(const Duration(minutes: 3));
+      h.stopFocus();
+      expect(h.state.phase, TimerPhase.idle);
+      final r = h.recorded.single;
+      expect(r.result, SessionResult.stopped);
+      expect(r.focusedSeconds, 4 * 60);
+      expect((r.pauses, r.pausedSeconds), (1, 3 * 60));
+    });
+
+    test('a pause under a minute of focus is still too short to save', () {
+      final h = Harness(study)..start();
+      h.tickAfter(const Duration(seconds: 20));
+      h.pause();
+      h.tickAfter(const Duration(minutes: 4));
+      h.stopFocus();
+      expect(h.recorded, isEmpty);
+      expect(h.events.whereType<FocusDiscarded>(), hasLength(1));
+    });
+
+    test('pauses in "+5 min" add to the same session', () {
+      final h = Harness(study)..start();
+      h.tickAfter(const Duration(minutes: 1));
+      h.pause();
+      h.tickAfter(const Duration(minutes: 1));
+      h.resume();
+      h.runToEnd();
+      h.extend();
+      h.tickAfter(const Duration(minutes: 1));
+      h.pause();
+      h.tickAfter(const Duration(minutes: 2));
+      h.resume();
+      h.runToEnd();
+      final e = h.events.whereType<FocusExtended>().single;
+      expect(e.addedSeconds, 5 * 60);
+      expect((e.pauses, e.pausedSeconds), (2, 3 * 60));
+    });
+
+    test('resume when not paused changes nothing', () {
+      final h = Harness(study)..start();
+      final before = h.state;
+      h.resume();
+      expect(h.state, same(before));
+    });
+  });
+
+  group('auto-continue', () {
+    test('focus, break and the next cycle follow on their own', () {
+      final h = Harness(study)..start();
+      h.autoTickAfter(const Duration(minutes: 25));
+      expect(h.state.phase, TimerPhase.rest);
+      expect(h.state.restKind, RestKind.short);
+      expect(h.state.remaining(h.clock.now()), const Duration(minutes: 5));
+
+      h.autoTickAfter(const Duration(minutes: 5));
+      expect(h.state.phase, TimerPhase.focus);
+      expect(h.state.cycle, 2);
+      expect(h.state.remaining(h.clock.now()), const Duration(minutes: 25));
+      expect(h.recorded, hasLength(1));
+    });
+
+    test('a closed app catches up, each segment at its own time', () {
+      final h = Harness(study)..start();
+      // 25 + 5 + 25 + 5 + 10 min into cycle 3.
+      h.autoTickAfter(const Duration(minutes: 70));
+      expect(h.state.phase, TimerPhase.focus);
+      expect(h.state.cycle, 3);
+      expect(h.state.remaining(h.clock.now()), const Duration(minutes: 15));
+      final starts = [for (final r in h.recorded) r.start];
+      final t0 = DateTime.utc(2026, 12, 4, 8);
+      expect(starts, [t0, t0.add(const Duration(minutes: 30))]);
+      expect(h.recorded.map((r) => r.sessionId).toSet(), hasLength(2));
+    });
+
+    test('the chain ends after the last cycle and its long break', () {
+      final h = Harness(study)..start();
+      h.autoTickAfter(const Duration(hours: 4));
+      expect(h.recorded, hasLength(4));
+      expect(h.state.phase, TimerPhase.idle);
+      expect(h.state.cycle, 1);
+      expect(h.state.restJustEnded, isTrue);
+    });
+
+    test('no break after the last cycle: stays on Good job', () {
+      final h = Harness(reading)..start();
+      h.autoTickAfter(const Duration(hours: 1));
+      expect(h.recorded, hasLength(2));
+      expect(h.state.phase, TimerPhase.focusDone);
+      expect(h.state.cycle, 2);
+    });
+
+    test('short break 0: the next cycle starts right after', () {
+      final h = Harness(study.copyWith(shortBreakMinutes: 0))..start();
+      h.autoTickAfter(const Duration(minutes: 25));
+      expect(h.state.phase, TimerPhase.focus);
+      expect(h.state.cycle, 2);
+    });
+
+    test('exam mode: one cycle, then Good job', () {
+      final h = Harness(study.copyWith(examMode: true))..start();
+      h.autoTickAfter(const Duration(hours: 1));
+      expect(h.recorded, hasLength(1));
+      expect(h.state.phase, TimerPhase.focusDone);
+    });
+
+    test('a pause in auto mode still runs out first', () {
+      final h = Harness(study)..start();
+      h.tickAfter(const Duration(minutes: 20));
+      h.pause();
+      // 5 min pause, the last 5 min of focus, then 2 min into the break.
+      h.autoTickAfter(const Duration(minutes: 12));
+      expect(h.state.phase, TimerPhase.rest);
+      expect(h.state.remaining(h.clock.now()), const Duration(minutes: 3));
+      expect(h.recorded.single.pausedSeconds, 5 * 60);
+    });
+  });
+
   group('saved state', () {
     test('survives a round trip through JSON', () {
       final h = Harness(study)..start();
@@ -295,6 +527,32 @@ void main() {
       h.startRest();
       final json = jsonDecode(jsonEncode(h.state.toJson()));
       expect(TimerState.fromJson(json as Map<String, Object?>), h.state);
+    });
+
+    test('a paused state survives too', () {
+      final h = Harness(study)..start();
+      h.tickAfter(const Duration(minutes: 3));
+      h.pause();
+      final json = jsonDecode(jsonEncode(h.state.toJson()));
+      final back = TimerState.fromJson(json as Map<String, Object?>);
+      expect(back, h.state);
+      expect(back.isPaused, isTrue);
+      expect(back.pauses, 1);
+    });
+
+    test('state saved by v0.3 (no pause fields) still loads', () {
+      final h = Harness(study)..start();
+      final json = h.state.toJson()
+        ..['v'] = 1
+        ..remove('pausedAt')
+        ..remove('pauseUntil')
+        ..remove('pauses')
+        ..remove('pausedSeconds');
+      final back = TimerState.fromJson(
+        jsonDecode(jsonEncode(json)) as Map<String, Object?>,
+      );
+      expect(back, h.state);
+      expect(back.isPaused, isFalse);
     });
 
     test('unknown or broken data gives an idle timer', () {

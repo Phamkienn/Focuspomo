@@ -14,6 +14,7 @@ class FakeAlerts implements TimerAlerts {
   String? runningTitle;
   String? doneTitle;
   String? doneBody;
+  PauseAlert? pause;
   int rings = 0;
 
   @override
@@ -26,8 +27,10 @@ class FakeAlerts implements TimerAlerts {
     required String runningText,
     required String doneTitle,
     required String doneBody,
+    PauseAlert? pause,
   }) async {
     calls.add('schedule');
+    this.pause = pause;
     this.end = end;
     this.runningTitle = runningTitle;
     this.doneTitle = doneTitle;
@@ -38,6 +41,7 @@ class FakeAlerts implements TimerAlerts {
   Future<void> cancel() async {
     calls.add('cancel');
     end = null;
+    pause = null;
   }
 
   /// The sound and vibration flags of the last [ring].

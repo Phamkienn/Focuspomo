@@ -55,9 +55,24 @@ final class PomoScreenPlugin: NSObject, FlutterPlugin {
 /// Timer alerts for the "pomo/notify" channel (see lib/services/timer_alerts.dart).
 ///
 /// iOS has no ongoing countdown notification, so only the "time's up" alert
-/// is scheduled. Everything stays on the device.
+/// is scheduled, and while a focus is paused, the "pause is over" alert.
+/// Everything stays on the device.
 final class PomoNotifyPlugin: NSObject, FlutterPlugin {
   private static let endId = "pomo.timer.end"
+  private static let pauseId = "pomo.timer.pause"
+  private static let ids = [endId, pauseId]
+
+  private static func alert(
+    _ id: String, title: String, body: String, atMs: Double
+  ) -> UNNotificationRequest {
+    let content = UNMutableNotificationContent()
+    content.title = title
+    content.body = body
+    content.sound = .default
+    let seconds = max(1, atMs / 1000 - Date().timeIntervalSince1970)
+    let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
+    return UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+  }
 
   static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: "pomo/notify", binaryMessenger: registrar.messenger())
@@ -80,19 +95,24 @@ final class PomoNotifyPlugin: NSObject, FlutterPlugin {
         result(FlutterError(code: "bad_args", message: "endMs is missing", details: nil))
         return
       }
-      let content = UNMutableNotificationContent()
-      content.title = args["doneTitle"] as? String ?? "Pomo"
-      content.body = args["doneBody"] as? String ?? ""
-      content.sound = .default
-      let seconds = max(1, endMs / 1000 - Date().timeIntervalSince1970)
-      let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
-      center.removePendingNotificationRequests(withIdentifiers: [Self.endId])
-      center.removeDeliveredNotifications(withIdentifiers: [Self.endId])
-      center.add(UNNotificationRequest(identifier: Self.endId, content: content, trigger: trigger))
+      center.removePendingNotificationRequests(withIdentifiers: Self.ids)
+      center.removeDeliveredNotifications(withIdentifiers: Self.ids)
+      center.add(Self.alert(
+        Self.endId,
+        title: args["doneTitle"] as? String ?? "Pomo",
+        body: args["doneBody"] as? String ?? "",
+        atMs: endMs))
+      if let pauseMs = (args["pauseUntilMs"] as? NSNumber)?.doubleValue {
+        center.add(Self.alert(
+          Self.pauseId,
+          title: args["pauseTitle"] as? String ?? "Pomo",
+          body: args["pauseBody"] as? String ?? "",
+          atMs: pauseMs))
+      }
       result(nil)
     case "cancel":
-      center.removePendingNotificationRequests(withIdentifiers: [Self.endId])
-      center.removeDeliveredNotifications(withIdentifiers: [Self.endId])
+      center.removePendingNotificationRequests(withIdentifiers: Self.ids)
+      center.removeDeliveredNotifications(withIdentifiers: Self.ids)
       result(nil)
     default:
       result(FlutterMethodNotImplemented)
@@ -105,7 +125,10 @@ final class PomoNotifyPlugin: NSObject, FlutterPlugin {
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-    guard notification.request.identifier == Self.endId else { return }
+    guard Self.ids.contains(notification.request.identifier) else {
+      completionHandler([])
+      return
+    }
     completionHandler([.banner, .list, .sound])
   }
 }

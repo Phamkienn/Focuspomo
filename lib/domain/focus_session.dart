@@ -24,6 +24,8 @@ class FocusSession {
     required this.cycle,
     required this.totalCycles,
     required this.device,
+    this.pauses = 0,
+    this.pausedSeconds = 0,
   });
 
   final String id;
@@ -48,11 +50,22 @@ class FocusSession {
   /// android / ios / windows / test.
   final String device;
 
-  FocusSession copyWith({DateTime? end, int? focusedSeconds}) {
+  /// Pauses for interruptions during the session, and their total length.
+  /// [end] - [start] includes them; [focusedSeconds] does not.
+  final int pauses;
+  final int pausedSeconds;
+
+  FocusSession copyWith({
+    String? taskName,
+    DateTime? end,
+    int? focusedSeconds,
+    int? pauses,
+    int? pausedSeconds,
+  }) {
     return FocusSession(
       id: id,
       taskId: taskId,
-      taskName: taskName,
+      taskName: taskName ?? this.taskName,
       taskColor: taskColor,
       start: start,
       end: end ?? this.end,
@@ -62,6 +75,8 @@ class FocusSession {
       cycle: cycle,
       totalCycles: totalCycles,
       device: device,
+      pauses: pauses ?? this.pauses,
+      pausedSeconds: pausedSeconds ?? this.pausedSeconds,
     );
   }
 
@@ -79,7 +94,9 @@ class FocusSession {
       other.result == result &&
       other.cycle == cycle &&
       other.totalCycles == totalCycles &&
-      other.device == device;
+      other.device == device &&
+      other.pauses == pauses &&
+      other.pausedSeconds == pausedSeconds;
 
   @override
   int get hashCode => Object.hash(
@@ -95,6 +112,8 @@ class FocusSession {
     cycle,
     totalCycles,
     device,
+    pauses,
+    pausedSeconds,
   );
 
   @override

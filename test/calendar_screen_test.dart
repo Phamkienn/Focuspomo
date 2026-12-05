@@ -121,6 +121,44 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a paused session says so', (tester) async {
+    final app = await launch(tester);
+    addSession(app, 'p', DateTime(2026, 12, 4, 8, 30), 25);
+    final saved = app.sessions.byId('p')!;
+    app.sessions
+      ..delete('p')
+      ..add(
+        FocusSession(
+          id: 'q',
+          taskId: saved.taskId,
+          taskName: saved.taskName,
+          taskColor: saved.taskColor,
+          start: saved.start,
+          end: saved.end.add(const Duration(minutes: 3)),
+          plannedSeconds: saved.plannedSeconds,
+          focusedSeconds: saved.focusedSeconds,
+          result: SessionResult.completed,
+          cycle: 1,
+          totalCycles: 4,
+          device: 'test',
+          pauses: 1,
+          pausedSeconds: 180,
+        ),
+      );
+    app.timer.sessionsVersion.value++;
+    await openCalendar(tester);
+    expect(
+      find.bySemanticsLabel(
+        'Học tập, 08:30 đến 08:58, 25 phút, tạm dừng 1 lần',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.bySemanticsLabel(RegExp('^Học tập, 08:30')));
+    await frames(tester);
+    expect(find.text('Tạm dừng 1 lần · 3 phút'), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('back-to-back sessions make one block; pick one to edit', (
     tester,
   ) async {
@@ -237,6 +275,61 @@ void main() {
     await frames(tester);
     expect(today(app), isEmpty);
     expect(find.text('Chưa có phiên nào trong ngày này'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('with the day starting at 4:00, 2 a.m. is still yesterday', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 780) * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    // Saturday 5 December, 2:00 at night.
+    final app = services = await device.open(
+      clock: FakeClock(DateTime(2026, 12, 5, 2)),
+    );
+    app.settings.update((s) => s.copyWith(dayStartHour: 4));
+    addSession(app, 'evening', DateTime(2026, 12, 4, 21), 25);
+    addSession(app, 'night', DateTime(2026, 12, 5, 1, 10), 25);
+    addSession(app, 'monday', DateTime(2026, 11, 30, 9), 25);
+    await tester.pumpWidget(PomoApp(services: app));
+    await frames(tester, 400);
+    // The pile: the week (from Monday 4:00) has all three.
+    expect(find.bySemanticsLabel('Tuần này: 3 cà chua'), findsOneWidget);
+
+    await openCalendar(tester);
+    // Friday's column runs 4:00 to 4:00: the evening and the night.
+    expect(find.bySemanticsLabel('Thứ Sáu 4/12, hôm nay'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Học tập, 21:00 đến 21:25, 25 phút'),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel('Học tập, 01:10 đến 01:35, 25 phút'),
+      findsOneWidget,
+    );
+    // The night sits below the evening, at the end of the day.
+    expect(
+      tester.getTopLeft(find.bySemanticsLabel(RegExp('^Học tập, 01:10'))).dy,
+      greaterThan(
+        tester.getTopLeft(find.bySemanticsLabel(RegExp('^Học tập, 21:00'))).dy,
+      ),
+    );
+    await close(tester);
+
+    // Back to midnight: Saturday has only the night.
+    final again = services = await device.open(
+      clock: FakeClock(DateTime(2026, 12, 5, 2)),
+    );
+    again.settings.update((s) => s.copyWith(dayStartHour: 0));
+    await tester.pumpWidget(PomoApp(services: again));
+    await frames(tester, 400);
+    await openCalendar(tester);
+    expect(
+      find.bySemanticsLabel('Học tập, 01:10 đến 01:35, 25 phút'),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel(RegExp('^Học tập, 21:00')), findsNothing);
     await close(tester);
   });
 

@@ -25,7 +25,7 @@ class PomoDatabase {
   final String path;
 
   static const fileName = 'pomo.db';
-  static const schemaVersion = 1;
+  static const schemaVersion = 2;
 
   static final _keyPattern = RegExp(r'^[0-9a-f]{64}$');
 
@@ -124,6 +124,9 @@ class PomoDatabase {
       if (from < 1) {
         db.execute(_schemaV1);
       }
+      if (from < 2) {
+        db.execute(_schemaV2);
+      }
       db
         ..userVersion = schemaVersion
         ..execute('COMMIT');
@@ -132,6 +135,12 @@ class PomoDatabase {
       rethrow;
     }
   }
+
+  /// Pauses for interruptions (Phase 1c).
+  static const _schemaV2 = '''
+ALTER TABLE sessions ADD COLUMN pauses INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sessions ADD COLUMN paused_seconds INTEGER NOT NULL DEFAULT 0;
+''';
 
   static const _schemaV1 = '''
 CREATE TABLE tasks (

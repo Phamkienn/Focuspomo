@@ -23,10 +23,14 @@ class Timeline extends StatefulWidget {
     required this.now,
     required this.onTapGroup,
     this.hourHeight = 72,
+    this.dayStartHour = 0,
   });
 
   /// Local midnights, oldest first.
   final List<DateTime> days;
+
+  /// Each column runs from this hour to the same hour the next day.
+  final int dayStartHour;
   final List<FocusSession> sessions;
 
   /// The current time (local), read again every minute.
@@ -88,15 +92,19 @@ class _TimelineState extends State<Timeline>
 
   double get _perMinute => widget.hourHeight / 60;
 
-  /// Each session of [p] as a slice of its block on [day].
-  static List<BlockSegment> _segments(PlacedGroup p, DateTime day) {
+  /// When the column of [day] begins and ends.
+  DateTime _begins(DateTime day) => dayBegins(day, widget.dayStartHour);
+  DateTime _ends(DateTime day) =>
+      dayBegins(addDays(day, 1), widget.dayStartHour);
+
+  /// Each session of [p] as a slice of its block in the column starting at
+  /// [begins].
+  static List<BlockSegment> _segments(PlacedGroup p, DateTime begins) {
     final span = p.bottom - p.top;
     double at(DateTime t) => span <= 0
         ? 0
-        : ((t.toLocal().difference(day).inSeconds / 60 - p.top) / span).clamp(
-            0.0,
-            1.0,
-          );
+        : ((t.toLocal().difference(begins).inSeconds / 60 - p.top) / span)
+              .clamp(0.0, 1.0);
     return [
       for (final s in p.group.sessions)
         (
@@ -112,21 +120,22 @@ class _TimelineState extends State<Timeline>
   double _openingOffset(DateTime now, double viewport) {
     double? firstMinute;
     for (final day in widget.days) {
-      final end = addDays(day, 1);
+      final begins = _begins(day), end = _ends(day);
       for (final s in widget.sessions) {
         final start = s.start.toLocal();
-        if (!s.end.toLocal().isAfter(day) || !start.isBefore(end)) continue;
-        final minute = math.max(0.0, start.difference(day).inMinutes * 1.0);
+        if (!s.end.toLocal().isAfter(begins) || !start.isBefore(end)) continue;
+        final minute = math.max(0.0, start.difference(begins).inMinutes * 1.0);
         firstMinute = math.min(firstMinute ?? minute, minute);
       }
     }
-    final todayInView = widget.days.any((d) => isSameDay(d, now));
+    final today = logicalDay(now, widget.dayStartHour);
+    final todayInView = widget.days.any((d) => isSameDay(d, today));
     // A whole hour at the top, its label clear of the faded edge.
     final hour = firstMinute != null
         ? (firstMinute / 60 - 0.25).floorToDouble()
         : todayInView
-        ? (now.hour - 2).toDouble()
-        : 8.0;
+        ? (now.difference(_begins(today)).inMinutes / 60 - 2).floorToDouble()
+        : (8.0 - widget.dayStartHour);
     final content =
         Timeline._padTop + 24 * widget.hourHeight + Timeline._padBottom;
     return (Timeline._padTop + hour * widget.hourHeight - 22).clamp(
@@ -153,11 +162,11 @@ class _TimelineState extends State<Timeline>
         final groups = groupSessions(widget.sessions);
         final blocks = <Positioned>[];
         for (var i = 0; i < columns; i++) {
-          final day = widget.days[i];
+          final begins = _begins(widget.days[i]);
           final placed = layoutDay(
             groups,
-            day,
-            addDays(day, 1),
+            begins,
+            _ends(widget.days[i]),
             minMinutes: minMinutes,
           );
           for (final p in placed) {
@@ -181,7 +190,7 @@ class _TimelineState extends State<Timeline>
                   padding: const EdgeInsets.fromLTRB(2, 1, 2, 1),
                   child: SessionBlock(
                     group: p.group,
-                    segments: _segments(p, day),
+                    segments: _segments(p, begins),
                     onTap: () => widget.onTapGroup(p.group),
                   ),
                 ),
@@ -190,7 +199,11 @@ class _TimelineState extends State<Timeline>
           }
         }
 
-        final nowColumn = widget.days.indexWhere((d) => isSameDay(d, now));
+        final today = logicalDay(now, widget.dayStartHour);
+        final nowColumn = widget.days.indexWhere((d) => isSameDay(d, today));
+        final nowMinutes = nowColumn < 0
+            ? 0
+            : now.difference(_begins(today)).inMinutes;
         return ShaderMask(
           // Soft edges where the list meets the header and the bottom.
           blendMode: BlendMode.dstIn,
@@ -215,6 +228,7 @@ class _TimelineState extends State<Timeline>
                     child: CustomPaint(
                       painter: _GridPainter(
                         hourHeight: widget.hourHeight,
+                        firstHour: widget.dayStartHour,
                         top: Timeline._padTop,
                         columns: columns,
                         line: c.textSecondary.withValues(alpha: 0.16),
@@ -235,10 +249,7 @@ class _TimelineState extends State<Timeline>
                     Positioned(
                       left: Timeline.gutter + nowColumn * columnWidth - 4,
                       width: columnWidth + 4,
-                      top:
-                          Timeline._padTop +
-                          (now.hour * 60 + now.minute) * _perMinute -
-                          4,
+                      top: Timeline._padTop + nowMinutes * _perMinute - 4,
                       height: 8,
                       child: const IgnorePointer(child: _NowLine()),
                     ),
@@ -332,14 +343,16 @@ class SessionBlock extends StatelessWidget {
   static String semanticsLabel(SessionGroup g) {
     final range =
         '${hourMinute(g.start.toLocal())} đến ${hourMinute(g.end.toLocal())}';
+    final pauses = g.sessions.fold(0, (n, s) => n + s.pauses);
+    final paused = pauses > 0 ? ', tạm dừng $pauses lần' : '';
     if (g.isSingle) {
       final s = g.first;
       return '${s.taskName}, $range, ${durationLong(s.focusedSeconds)}'
-          '${s.result == SessionResult.stopped ? ', dừng sớm' : ''}';
+          '${s.result == SessionResult.stopped ? ', dừng sớm' : ''}$paused';
     }
     return '${g.taskName}, $range, ${g.sessions.length} phiên, '
         'tập trung ${durationLong(g.focusedSeconds)}'
-        '${g.stopped > 0 ? ', ${g.stopped} phiên dừng sớm' : ''}';
+        '${g.stopped > 0 ? ', ${g.stopped} phiên dừng sớm' : ''}$paused';
   }
 
   @override
@@ -514,6 +527,7 @@ class _BlockPainter extends CustomPainter {
 class _GridPainter extends CustomPainter {
   _GridPainter({
     required this.hourHeight,
+    required this.firstHour,
     required this.top,
     required this.columns,
     required this.line,
@@ -521,6 +535,9 @@ class _GridPainter extends CustomPainter {
   });
 
   final double hourHeight;
+
+  /// The hour at the top: the day starts then.
+  final int firstHour;
   final double top;
   final int columns;
   final Color line;
@@ -539,7 +556,7 @@ class _GridPainter extends CustomPainter {
       if (h == 24) continue;
       final text = TextPainter(
         text: TextSpan(
-          text: '${h.toString().padLeft(2, '0')}:00',
+          text: '${((firstHour + h) % 24).toString().padLeft(2, '0')}:00',
           style: label,
         ),
         textDirection: TextDirection.ltr,
@@ -564,6 +581,7 @@ class _GridPainter extends CustomPainter {
   @override
   bool shouldRepaint(_GridPainter old) =>
       old.hourHeight != hourHeight ||
+      old.firstHour != firstHour ||
       old.top != top ||
       old.columns != columns ||
       old.line != line ||

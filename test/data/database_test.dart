@@ -115,6 +115,41 @@ void main() {
         throwsA(isA<StateError>()),
       );
     });
+
+    test('a v0.3 file (schema 1) gains the pause columns, data kept', () async {
+      final keys = MemoryKeyStore();
+      final db = await PomoDatabase.openIn(dir, keys: keys);
+      final start = DateTime.utc(2026, 12, 3, 8);
+      SessionRepository(db, clock).add(
+        FocusSession(
+          id: 'old',
+          taskId: 't1',
+          taskName: 'Học tập',
+          taskColor: 0xFF029E4D,
+          start: start,
+          end: start.add(const Duration(minutes: 25)),
+          plannedSeconds: 25 * 60,
+          focusedSeconds: 25 * 60,
+          result: SessionResult.completed,
+          cycle: 1,
+          totalCycles: 4,
+          device: 'test',
+        ),
+      );
+      // Turn it back into what v0.3 left on disk.
+      db.raw
+        ..execute('ALTER TABLE sessions DROP COLUMN pauses')
+        ..execute('ALTER TABLE sessions DROP COLUMN paused_seconds')
+        ..userVersion = 1;
+      db.close();
+
+      final again = await PomoDatabase.openIn(dir, keys: keys);
+      addTearDown(again.close);
+      expect(again.raw.userVersion, PomoDatabase.schemaVersion);
+      final old = SessionRepository(again, clock).byId('old')!;
+      expect(old.focusedSeconds, 25 * 60);
+      expect((old.pauses, old.pausedSeconds), (0, 0));
+    });
   });
 
   group('repositories', () {
@@ -200,6 +235,7 @@ void main() {
       final extended = sessions.byId('a')!;
       expect(extended.focusedSeconds, 30 * 60);
       expect(extended.end, s1.end.add(const Duration(minutes: 5)));
+      expect((extended.pauses, extended.pausedSeconds), (0, 0));
 
       final today = sessions.between(day, day.add(const Duration(days: 1)));
       expect(today.map((s) => s.id), ['a', 'b']);
@@ -215,6 +251,39 @@ void main() {
         sessions.between(day, day.add(const Duration(days: 1))),
         hasLength(1),
       );
+    });
+
+    test('sessions keep their pauses; "+5 min" brings the totals', () {
+      final day = DateTime.utc(2026, 12, 4, 8);
+      final s1 = session('p', day).copyWith(pauses: 1, pausedSeconds: 120);
+      sessions.add(s1);
+      expect(sessions.byId('p'), s1);
+
+      sessions.extend(
+        'p',
+        newEnd: s1.end.add(const Duration(minutes: 8)),
+        addedSeconds: 300,
+        pauses: 2,
+        pausedSeconds: 300,
+      );
+      var p = sessions.byId('p')!;
+      expect((p.pauses, p.pausedSeconds), (2, 300));
+
+      // Totals never go down (a replayed step brings older numbers).
+      sessions.extend(
+        'p',
+        newEnd: s1.end,
+        addedSeconds: 0,
+        pauses: 1,
+        pausedSeconds: 120,
+      );
+      p = sessions.byId('p')!;
+      expect((p.pauses, p.pausedSeconds), (2, 300));
+
+      // A calendar edit keeps them.
+      sessions.update(p.copyWith(taskName: 'Đọc'));
+      p = sessions.byId('p')!;
+      expect((p.taskName, p.pauses, p.pausedSeconds), ('Đọc', 2, 300));
     });
 
     test('settings store text and JSON', () {

@@ -29,6 +29,16 @@ class SettingsScreen extends StatelessWidget {
     DateTime.sunday: 'Chủ Nhật',
   };
 
+  static final pauseCounts = {
+    for (final n in AppSettings.pauseCountChoices) n: n == 0 ? 'Tắt' : '$n lần',
+  };
+  static final pauseLengths = {
+    for (final m in AppSettings.pauseMinuteChoices) m: '$m phút',
+  };
+  static final dayStarts = {
+    for (final h in AppSettings.dayStartChoices) h: '$h:00',
+  };
+
   @override
   Widget build(BuildContext context) {
     final services = AppScope.of(context);
@@ -70,6 +80,44 @@ class SettingsScreen extends StatelessWidget {
                               ),
                             ],
                           ),
+                          const GroupTitle('Tập trung'),
+                          GroupCard(
+                            children: [
+                              _ChoiceRow<int>(
+                                icon: Icons.pause_circle_outline_rounded,
+                                title: 'Tạm dừng khi bị gián đoạn',
+                                subtitle:
+                                    'Số lần mỗi cycle; không có ở '
+                                    'chế độ thi',
+                                tooltip: 'Chọn số lần tạm dừng',
+                                choices: pauseCounts,
+                                value: s.maxPauses,
+                                onChanged: (n) =>
+                                    update((s) => s.copyWith(maxPauses: n)),
+                              ),
+                              _ChoiceRow<int>(
+                                icon: Icons.timer_outlined,
+                                title: 'Mỗi lần tối đa',
+                                subtitle: 'Hết giờ thì đồng hồ tự chạy tiếp',
+                                tooltip: 'Chọn số phút tạm dừng',
+                                choices: pauseLengths,
+                                value: s.pauseMinutes,
+                                enabled: s.maxPauses > 0,
+                                onChanged: (m) =>
+                                    update((s) => s.copyWith(pauseMinutes: m)),
+                              ),
+                              _SwitchRow(
+                                icon: Icons.fast_forward_rounded,
+                                title: 'Tự chạy tiếp',
+                                subtitle:
+                                    'Hết tập trung thì vào nghỉ, hết '
+                                    'nghỉ thì sang cycle sau',
+                                value: s.autoContinue,
+                                onChanged: (on) =>
+                                    update((s) => s.copyWith(autoContinue: on)),
+                              ),
+                            ],
+                          ),
                           const GroupTitle('Khi hết giờ'),
                           GroupCard(
                             children: [
@@ -107,11 +155,33 @@ class SettingsScreen extends StatelessWidget {
                                           update((s) => s.copyWith(tilt: on))
                                     : null,
                               ),
-                              _WeekStartRow(
+                            ],
+                          ),
+                          const GroupTitle('Ngày & tuần'),
+                          GroupCard(
+                            children: [
+                              _ChoiceRow<int>(
+                                icon: Icons.calendar_view_week_rounded,
+                                title: 'Tuần bắt đầu từ',
+                                subtitle: 'Đống cà chua và thống kê tuần',
+                                tooltip: 'Chọn ngày đầu tuần',
+                                choices: weekStarts,
                                 value: s.firstWeekday,
                                 onChanged: (day) => update(
                                   (s) => s.copyWith(firstWeekday: day),
                                 ),
+                              ),
+                              _ChoiceRow<int>(
+                                icon: Icons.bedtime_outlined,
+                                title: 'Ngày mới bắt đầu lúc',
+                                subtitle:
+                                    'Thức khuya: phiên trước giờ này '
+                                    'tính cho hôm trước',
+                                tooltip: 'Chọn giờ bắt đầu ngày',
+                                choices: dayStarts,
+                                value: s.dayStartHour,
+                                onChanged: (h) =>
+                                    update((s) => s.copyWith(dayStartHour: h)),
                               ),
                             ],
                           ),
@@ -226,67 +296,92 @@ class _SwitchRow extends StatelessWidget {
   }
 }
 
-/// "Tuần bắt đầu từ  Thứ Hai ⇅": the whole row opens the menu.
-class _WeekStartRow extends StatefulWidget {
-  const _WeekStartRow({required this.value, required this.onChanged});
+/// "Tuần bắt đầu từ  Thứ Hai ⇅": the whole row opens a menu of [choices].
+class _ChoiceRow<T> extends StatefulWidget {
+  const _ChoiceRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.tooltip,
+    required this.choices,
+    required this.value,
+    required this.onChanged,
+    this.enabled = true,
+  });
 
-  final int value;
-  final ValueChanged<int> onChanged;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String tooltip;
+  final Map<T, String> choices;
+  final T value;
+  final ValueChanged<T> onChanged;
+  final bool enabled;
 
   @override
-  State<_WeekStartRow> createState() => _WeekStartRowState();
+  State<_ChoiceRow<T>> createState() => _ChoiceRowState<T>();
 }
 
-class _WeekStartRowState extends State<_WeekStartRow> {
-  final _menu = GlobalKey<PopupMenuButtonState<int>>();
+class _ChoiceRowState<T> extends State<_ChoiceRow<T>> {
+  final _menu = GlobalKey<PopupMenuButtonState<T>>();
 
   @override
   Widget build(BuildContext context) {
     final c = context.pomo;
-    final value = widget.value;
-    return GroupRow(
-      icon: Icons.calendar_view_week_rounded,
-      title: 'Tuần bắt đầu từ',
-      subtitle: 'Đống cà chua và thống kê tuần',
-      onTap: () => _menu.currentState?.showButtonMenu(),
-      trailing: PopupMenuButton<int>(
-        key: _menu,
-        initialValue: value,
-        tooltip: 'Chọn ngày đầu tuần',
-        onSelected: widget.onChanged,
-        position: PopupMenuPosition.under,
-        color: c.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        itemBuilder: (context) => [
-          for (final MapEntry(key: day, value: label)
-              in SettingsScreen.weekStarts.entries)
-            PopupMenuItem(
-              value: day,
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: c.textPrimary,
+    final enabled = widget.enabled;
+    return Opacity(
+      opacity: enabled ? 1 : 0.45,
+      child: GroupRow(
+        icon: widget.icon,
+        title: widget.title,
+        subtitle: widget.subtitle,
+        onTap: enabled ? () => _menu.currentState?.showButtonMenu() : null,
+        trailing: PopupMenuButton<T>(
+          key: _menu,
+          enabled: enabled,
+          initialValue: widget.value,
+          tooltip: widget.tooltip,
+          onSelected: widget.onChanged,
+          position: PopupMenuPosition.under,
+          color: c.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          itemBuilder: (context) => [
+            for (final MapEntry(key: value, value: label)
+                in widget.choices.entries)
+              PopupMenuItem(
+                value: value,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
+                  ),
                 ),
               ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  widget.choices[widget.value] ?? '${widget.value}',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: c.textPrimary,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Icon(
+                  Icons.unfold_more_rounded,
+                  size: 20,
+                  color: c.textSecondary,
+                ),
+              ],
             ),
-        ],
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                SettingsScreen.weekStarts[value]!,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: c.textPrimary,
-                ),
-              ),
-              const SizedBox(width: 2),
-              Icon(Icons.unfold_more_rounded, size: 20, color: c.textSecondary),
-            ],
           ),
         ),
       ),

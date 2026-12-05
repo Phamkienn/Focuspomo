@@ -102,6 +102,142 @@ void main() {
     expect(session.device, 'test');
   });
 
+  group('pause', () {
+    test('the end alarm waits for the pause; resume moves it', () async {
+      final app = await open();
+      final alerts = device.alerts;
+      app.timer.start();
+      expect(app.timer.canPause, isTrue);
+      expect(app.timer.pausesLeft, 2);
+      clock.advance(const Duration(minutes: 10));
+      app.timer.pause();
+
+      final now = clock.now();
+      expect(app.timer.state.isPaused, isTrue);
+      expect(app.timer.canPause, isFalse);
+      expect(app.timer.pausesLeft, 1);
+      expect(app.timer.pauseLeft, const Duration(minutes: 5));
+      expect(app.timer.remaining, const Duration(minutes: 15));
+      expect(alerts.pause!.until, now.add(const Duration(minutes: 5)));
+      // If nobody comes back, the focus runs on after the pause.
+      expect(alerts.end, now.add(const Duration(minutes: 20)));
+      expect(alerts.runningTitle, 'Học tập · tạm dừng');
+      expect(alerts.pause!.runningTitle, 'Học tập');
+
+      clock.advance(const Duration(minutes: 2));
+      app.timer.resume();
+      expect(app.timer.state.isPaused, isFalse);
+      expect(alerts.pause, isNull);
+      expect(alerts.end, clock.now().add(const Duration(minutes: 15)));
+      expect(alerts.runningTitle, 'Học tập');
+
+      clock.advance(const Duration(minutes: 15));
+      app.timer.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      final session = allSessions(app).single;
+      expect(session.result, SessionResult.completed);
+      expect(session.focusedSeconds, 25 * 60);
+      expect((session.pauses, session.pausedSeconds), (1, 120));
+    });
+
+    test('a pause that ran out while closed: the focus ran on', () async {
+      final first = await open();
+      first.timer.start();
+      clock.advance(const Duration(minutes: 5));
+      first.timer.pause();
+      first.dispose();
+
+      clock.advance(const Duration(minutes: 8));
+      final app = await open();
+      expect(app.timer.state.phase, TimerPhase.focus);
+      expect(app.timer.state.isPaused, isFalse);
+      expect(app.timer.remaining, const Duration(minutes: 17));
+      expect(device.alerts.rings, 0, reason: 'the notification already rang');
+      expect(device.alerts.pause, isNull);
+    });
+
+    test('hold to stop while paused saves the focus done', () async {
+      final app = await open();
+      app.timer.start();
+      clock.advance(const Duration(minutes: 6));
+      app.timer.pause();
+      clock.advance(const Duration(minutes: 1));
+      app.timer.stopFocus();
+      final session = allSessions(app).single;
+      expect(session.result, SessionResult.stopped);
+      expect(session.focusedSeconds, 6 * 60);
+      expect((session.pauses, session.pausedSeconds), (1, 60));
+      expect(device.alerts.end, isNull);
+    });
+
+    test('settings: fewer pauses, or none in exam mode', () async {
+      final app = await open();
+      app.settings.update((s) => s.copyWith(maxPauses: 1, pauseMinutes: 10));
+      app.timer.start();
+      app.timer.pause();
+      expect(app.timer.pauseLeft, const Duration(minutes: 10));
+      app.timer.resume();
+      expect(app.timer.canPause, isFalse);
+      expect(app.timer.pausesLeft, 0);
+
+      app.settings.update((s) => s.copyWith(maxPauses: 0));
+      app.timer.stopFocus();
+      app.timer.start();
+      expect(app.timer.canPause, isFalse);
+
+      app.settings.update((s) => s.copyWith(maxPauses: 2));
+      app.timer.stopFocus();
+      app.tasks.save(app.timer.task.copyWith(examMode: true));
+      app.timer.start();
+      expect(app.timer.canPause, isFalse);
+    });
+  });
+
+  group('auto-continue', () {
+    test('break and next cycle start by themselves', () async {
+      final app = await open();
+      final alerts = device.alerts;
+      app.settings.update((s) => s.copyWith(autoContinue: true));
+      app.timer.start();
+      expect(alerts.doneBody, 'Học tập: xong cycle 1/4. Đang nghỉ ngắn.');
+
+      clock.advance(const Duration(minutes: 25));
+      app.timer.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      expect(app.timer.state.phase, TimerPhase.rest);
+      expect(alerts.doneBody, 'Học tập · cycle 2/4 đã bắt đầu.');
+
+      clock.advance(const Duration(minutes: 5));
+      app.timer.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      expect(app.timer.state.phase, TimerPhase.focus);
+      expect(app.timer.state.cycle, 2);
+      expect(allSessions(app), hasLength(1));
+    });
+
+    test('turning it on mid-focus updates the alert at once', () async {
+      final app = await open();
+      app.timer.start();
+      expect(device.alerts.doneBody, 'Học tập: xong cycle 1/4. Nghỉ ngắn nhé.');
+      app.settings.update((s) => s.copyWith(autoContinue: true));
+      expect(
+        device.alerts.doneBody,
+        'Học tập: xong cycle 1/4. Đang nghỉ ngắn.',
+      );
+    });
+
+    test('a closed app catches up over several cycles', () async {
+      final first = await open();
+      first.settings.update((s) => s.copyWith(autoContinue: true));
+      first.timer.start();
+      first.dispose();
+
+      clock.advance(const Duration(minutes: 65));
+      final app = await open();
+      expect(app.timer.state.phase, TimerPhase.focus);
+      expect(app.timer.state.cycle, 3);
+      expect(app.timer.remaining, const Duration(minutes: 20));
+      expect(allSessions(app), hasLength(2));
+    });
+  });
+
   test('the state on disk is the state in memory after each step', () async {
     final app = await open();
     app.timer.start();

@@ -82,11 +82,13 @@ class _SummaryScreenState extends State<SummaryScreen> {
           ]),
           builder: (context, _) {
             final now = services.clock.now().toLocal();
-            final today = startOfDay(now);
+            final settings = services.settings.value;
+            final today = logicalDay(now, settings.dayStartHour);
             final period = Period.of(
               _span,
               _anchor ?? today,
-              firstWeekday: services.settings.value.firstWeekday,
+              firstWeekday: settings.firstWeekday,
+              dayStartHour: settings.dayStartHour,
             );
             return Column(
               children: [
@@ -138,22 +140,24 @@ class _SummaryScreenState extends State<SummaryScreen> {
     DateTime now,
   ) {
     final c = context.pomo;
-    final today = startOfDay(now);
+    final hour = period.dayStartHour;
+    final today = logicalDay(now, hour);
     final repo = services.sessions;
     final stats = PeriodStats(
-      repo.between(period.from.toUtc(), period.to.toUtc()),
+      repo.between(period.start.toUtc(), period.end.toUtc()),
       // A renamed task shows its new name.
       nameOf: (s) => services.tasks.byId(s.taskId)?.name ?? s.taskName,
+      dayStartHour: hour,
     );
-    final ongoing = period.contains(now);
+    final ongoing = period.contains(today);
 
     // Compare like with like: as far into the last period as we are now.
     final previous = period.previous;
-    final into = ongoing ? now.difference(period.from) : null;
-    var prevEnd = into == null ? previous.to : previous.from.add(into);
-    if (prevEnd.isAfter(previous.to)) prevEnd = previous.to;
+    final into = ongoing ? now.difference(period.start) : null;
+    var prevEnd = into == null ? previous.end : previous.start.add(into);
+    if (prevEnd.isAfter(previous.end)) prevEnd = previous.end;
     final prevSeconds = repo.focusedSecondsBetween(
-      previous.from.toUtc(),
+      previous.start.toUtc(),
       prevEnd.toUtc(),
     );
     final change = percentChange(stats.seconds, prevSeconds);
@@ -166,19 +170,20 @@ class _SummaryScreenState extends State<SummaryScreen> {
     final average = daysSoFar == 0 ? 0 : stats.seconds ~/ daysSoFar;
     final prevAverage =
         repo.focusedSecondsBetween(
-          previous.from.toUtc(),
-          previous.to.toUtc(),
+          previous.start.toUtc(),
+          previous.end.toUtc(),
         ) ~/
         previous.days.length;
 
     final sevenDays = repo.focusedSecondsBetween(
-      addDays(today, -6).toUtc(),
-      addDays(today, 1).toUtc(),
+      dayBegins(addDays(today, -6), hour).toUtc(),
+      dayBegins(addDays(today, 1), hour).toUtc(),
     );
     final total = repo.totals();
     final run = streak(
-      repo.completedStartsSince(addDays(today, -400).toUtc()),
+      repo.completedStartsSince(dayBegins(addDays(today, -400), hour).toUtc()),
       today,
+      dayStartHour: hour,
     );
 
     final days = period.days;
@@ -199,7 +204,7 @@ class _SummaryScreenState extends State<SummaryScreen> {
             ? null
             : () => setState(() {
                 final next = period.next;
-                _anchor = next.contains(now) ? null : next.from;
+                _anchor = next.contains(today) ? null : next.from;
                 _selected = null;
               }),
       ),

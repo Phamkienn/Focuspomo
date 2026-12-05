@@ -3,6 +3,25 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+/// While a focus is paused: when the pause runs out by itself, the alert
+/// then, and what the running notification says once it counts down again.
+@immutable
+class PauseAlert {
+  const PauseAlert({
+    required this.until,
+    required this.title,
+    required this.body,
+    required this.runningTitle,
+    required this.runningText,
+  });
+
+  final DateTime until;
+  final String title;
+  final String body;
+  final String runningTitle;
+  final String runningText;
+}
+
 /// What the user sees and hears when a focus cycle or break ends.
 abstract interface class TimerAlerts {
   /// Asks for permission to show notifications (Android 13+, iOS).
@@ -10,12 +29,17 @@ abstract interface class TimerAlerts {
 
   /// A segment is running until [end]: show the countdown (Android) and
   /// schedule the "time's up" notification, replacing any earlier one.
+  ///
+  /// With [pause], the focus is paused: the running notification shows no
+  /// countdown, an alert is due when the pause runs out, and [end] is when
+  /// the focus ends if it then runs on by itself.
   Future<void> schedule({
     required DateTime end,
     required String runningTitle,
     required String runningText,
     required String doneTitle,
     required String doneBody,
+    PauseAlert? pause,
   });
 
   /// Nothing is running: remove the countdown and the scheduled alert.
@@ -49,6 +73,7 @@ class PlatformTimerAlerts implements TimerAlerts {
     required String runningText,
     required String doneTitle,
     required String doneBody,
+    PauseAlert? pause,
   }) async {
     if (!_native) return;
     await _call('schedule', {
@@ -57,6 +82,13 @@ class PlatformTimerAlerts implements TimerAlerts {
       'runningText': runningText,
       'doneTitle': doneTitle,
       'doneBody': doneBody,
+      if (pause != null) ...{
+        'pauseUntilMs': pause.until.millisecondsSinceEpoch,
+        'pauseTitle': pause.title,
+        'pauseBody': pause.body,
+        'resumedTitle': pause.runningTitle,
+        'resumedText': pause.runningText,
+      },
     });
   }
 

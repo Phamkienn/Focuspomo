@@ -19,8 +19,8 @@ class SessionRepository {
       '''
 INSERT INTO sessions (id, task_id, task_name, task_color, start_ms, end_ms,
   planned_seconds, focused_seconds, result, cycle, total_cycles, device,
-  created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  pauses, paused_seconds, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO NOTHING
 ''',
       [
@@ -36,28 +36,37 @@ ON CONFLICT (id) DO NOTHING
         session.cycle,
         session.totalCycles,
         session.device,
+        session.pauses,
+        session.pausedSeconds,
         now,
         now,
       ],
     );
   }
 
-  /// "+5 min": the session got longer.
+  /// "+5 min": the session got longer. [pauses] and [pausedSeconds] are
+  /// the session's totals so far, when known.
   void extend(
     String id, {
     required DateTime newEnd,
     required int addedSeconds,
+    int? pauses,
+    int? pausedSeconds,
   }) {
     _db.raw.execute(
       '''
 UPDATE sessions
 SET end_ms = max(end_ms, ?), focused_seconds = focused_seconds + ?,
+  pauses = max(pauses, coalesce(?, pauses)),
+  paused_seconds = max(paused_seconds, coalesce(?, paused_seconds)),
   updated_at = ?
 WHERE id = ?
 ''',
       [
         newEnd.millisecondsSinceEpoch,
         addedSeconds,
+        pauses,
+        pausedSeconds,
         _clock.now().millisecondsSinceEpoch,
         id,
       ],
@@ -172,6 +181,8 @@ ORDER BY start_ms
     cycle: row['cycle'] as int,
     totalCycles: row['total_cycles'] as int,
     device: row['device'] as String,
+    pauses: row['pauses'] as int,
+    pausedSeconds: row['paused_seconds'] as int,
   );
 
   static DateTime _time(int ms) =>

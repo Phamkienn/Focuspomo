@@ -5,6 +5,18 @@ library;
 /// Midnight at the start of [t]'s day.
 DateTime startOfDay(DateTime t) => DateTime(t.year, t.month, t.day);
 
+/// The day [t] counts for when a new day starts at [dayStartHour] o'clock:
+/// with 4, 2:30 at night still belongs to the day before. At midnight.
+DateTime logicalDay(DateTime t, [int dayStartHour = 0]) => dayStartHour == 0
+    ? startOfDay(t)
+    : startOfDay(
+        DateTime(t.year, t.month, t.day, t.hour - dayStartHour, t.minute),
+      );
+
+/// When [day] begins if a new day starts at [dayStartHour] o'clock.
+DateTime dayBegins(DateTime day, [int dayStartHour = 0]) =>
+    DateTime(day.year, day.month, day.day, dayStartHour);
+
 /// The day [days] after [day] (before when negative), at midnight.
 DateTime addDays(DateTime day, int days) =>
     DateTime(day.year, day.month, day.day + days);

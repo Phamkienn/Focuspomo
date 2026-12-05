@@ -116,11 +116,15 @@ class _SessionRow extends StatelessWidget {
     final c = context.pomo;
     final s = session;
     final stopped = s.result == SessionResult.stopped;
+    final notes = [
+      if (stopped) 'Dừng sớm',
+      ?pausesNote(s.pauses, s.pausedSeconds),
+    ];
     return GroupRow(
       leading: TomatoIcon(sad: stopped, size: 26),
       title:
           '${hourMinute(s.start.toLocal())} – ${hourMinute(s.end.toLocal())}',
-      subtitle: stopped ? 'Dừng sớm' : null,
+      subtitle: notes.isEmpty ? null : notes.join(' · '),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

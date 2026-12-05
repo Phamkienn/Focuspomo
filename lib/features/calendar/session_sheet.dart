@@ -308,6 +308,9 @@ class _SessionSheetState extends State<SessionSheet> {
                 ),
                 GroupRow(
                   title: 'Tập trung',
+                  subtitle: _original == null
+                      ? null
+                      : pausesNote(_original!.pauses, _original!.pausedSeconds),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

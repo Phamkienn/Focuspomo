@@ -65,7 +65,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   Widget _page(BuildContext context, AppServices services, double width) {
     final now = services.clock.now().toLocal();
-    final today = startOfDay(now);
+    final hour = services.settings.value.dayStartHour;
+    final today = logicalDay(now, hour);
     final day = _day ?? today;
     final wide = width >= 600;
     final span = _span ?? (wide ? CalendarSpan.week : CalendarSpan.day);
@@ -78,15 +79,17 @@ class _CalendarScreenState extends State<CalendarScreen> {
       CalendarSpan.day => [day],
       CalendarSpan.week => week,
     };
-    // From the day before: a session that crossed midnight shows too.
+    // From the day before: a session that crossed into the first day
+    // shows too.
+    final begins = dayBegins(days.first, hour);
+    final ends = dayBegins(addDays(days.last, 1), hour);
     final sessions = services.sessions.between(
-      addDays(days.first, -1).toUtc(),
-      addDays(days.last, 1).toUtc(),
+      dayBegins(addDays(days.first, -1), hour).toUtc(),
+      ends.toUtc(),
     );
     final empty = !sessions.any(
       (s) =>
-          s.end.toLocal().isAfter(days.first) &&
-          s.start.toLocal().isBefore(addDays(days.last, 1)),
+          s.end.toLocal().isAfter(begins) && s.start.toLocal().isBefore(ends),
     );
 
     void show(DateTime d, {CalendarSpan? as}) => setState(() {
@@ -129,8 +132,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 220),
                 child: Timeline(
-                  key: ValueKey('${span.name} ${days.first}'),
+                  key: ValueKey('${span.name} ${days.first} $hour'),
                   days: days,
+                  dayStartHour: hour,
                   sessions: sessions,
                   now: () => services.clock.now().toLocal(),
                   onTapGroup: (g) => g.isSingle

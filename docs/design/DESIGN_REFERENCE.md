@@ -239,15 +239,18 @@ The first clip shows Start, stopping and changing the duration. The second shows
 | **Duration ruler** (v0.3.1) | Tap the idle digits: the pile fades behind a plain background, a ruler slides in under the digits (a tick per minute, a number every 5, numbers grow towards the red center line), snapping to whole minutes with a selection tick. The digits follow it live. **Xong**, a tap outside or Back saves the minutes to the task. |
 | **Calendar runs** (v0.3.1) | Back-to-back sessions of one task (gaps ≤ 15 min) are one block: sessions solid, breaks a lighter shade, label "1h15 · 3 phiên". Tapping it lists its sessions to pick one to edit. Spans are Day and Week only. |
 | **Navigation** | Timer in the middle: Summary below (swipe up), Calendar right (swipe left), Settings left (swipe right). Disabled while a focus runs. |
+| **Interruption pause** (v0.4.0) | Our answer to "pausing gives a sad tomato" (section 5). During focus a quiet **Tạm dừng** pill sits above the hold-to-stop area with "còn 2 lần · tối đa 5 phút" under it. Paused: "Tạm dừng" over the digits, the digits dim to 40 % and stand still, a primary **Tiếp tục** pill and "Tự chạy tiếp sau 04:12". When the pause runs out the timer goes on by itself and rings. The tomato stays happy; the session keeps the count and minutes, shown in the calendar sheets. Hold to stop still works while paused. Not offered in exam mode. Defaults: 2 pauses × 5 minutes per cycle, changeable in Settings. |
+| **Auto-continue** (v0.4.0) | Settings toggle, off by default: focus → break → next cycle without a tap. A closed app catches up when opened, each segment at its own time. |
+| **Day start hour** (v0.4.0) | "Ngày mới bắt đầu lúc" 0:00–6:00: sessions before that hour count for the previous day in stats, streaks, the calendar (its columns run e.g. 04:00 → 04:00, hour labels wrap) and the week pile. |
 
 ## 5. Pain points from real reviews → ideas for our version
 
 | What users complain about | Our idea |
 |---|---|
-| Pausing for someone else's interruption gives a sad tomato | **"Interrupted (not my fault)" pause**: pauses without penalty, logs the interruption separately |
+| Pausing for someone else's interruption gives a sad tomato | **"Interrupted (not my fault)" pause**: pauses without penalty, logs the interruption separately. ✅ v0.4.0 |
 | Can't easily change focus length / confusing cycle setting | Duration lives on the tag + plain-language cycle editor ("4 focus sessions, then a long break") |
 | Wants white noise / ambient sound | Built-in ambient sounds (rain, café, brown noise) per tag |
-| Wants auto-start next session | Toggle: auto-start break / auto-start next focus |
+| Wants auto-start next session | Toggle: auto-start break / auto-start next focus. ✅ v0.4.0 (one toggle for both) |
 | Wants custom colors / other fruits | **Character skins**: the fruit takes the tag's color, or pick fruit per tag (tomato, strawberry, orange…) |
 | Wants streak off-days | Streaks with chosen rest days |
 | Visual (shrinking) timer wanted | Optional ring/disc view that empties as time passes |

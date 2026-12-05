@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' show FilledButton;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pomo/app.dart';
 import 'package:pomo/app_services.dart';
@@ -115,6 +116,90 @@ void main() {
       findsOneWidget,
     );
     await close(tester);
+  });
+
+  group('pause', () {
+    Finder pill(String label) => find.widgetWithText(FilledButton, label);
+
+    testWidgets('pause holds the countdown; resume goes on', (tester) async {
+      final app = await launch(tester);
+      await tester.tap(find.text('Bắt đầu'));
+      await settle(tester);
+      await tester.pump(const Duration(minutes: 1));
+      expect(find.text('còn 2 lần · tối đa 5 phút'), findsOneWidget);
+
+      await tester.tap(pill('Tạm dừng'));
+      await settle(tester);
+      expect(app.timer.state.isPaused, isTrue);
+      expect(pill('Tạm dừng'), findsNothing);
+      expect(pill('Tiếp tục'), findsOneWidget);
+      final shown = find.text('24:00');
+      expect(shown, findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 30));
+      expect(find.text('24:00'), findsOneWidget, reason: 'stands still');
+      expect(find.text('Tự chạy tiếp sau 04:30'), findsOneWidget);
+
+      await tester.tap(pill('Tiếp tục'));
+      await settle(tester);
+      expect(app.timer.state.isPaused, isFalse);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('23:59'), findsOneWidget);
+      expect(find.text('còn 1 lần · tối đa 5 phút'), findsOneWidget);
+
+      // The second and last pause.
+      await tester.tap(pill('Tạm dừng'));
+      await settle(tester);
+      await tester.tap(pill('Tiếp tục'));
+      await settle(tester);
+      expect(pill('Tạm dừng'), findsNothing);
+      expect(find.text('Đã hết lượt tạm dừng'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('a pause that runs out rings and goes on', (tester) async {
+      final app = await launch(tester);
+      await tester.tap(find.text('Bắt đầu'));
+      await settle(tester);
+      await tester.tap(pill('Tạm dừng'));
+      await settle(tester);
+      expect(device.alerts.pause, isNotNull);
+
+      await tester.pump(const Duration(minutes: 5));
+      await settle(tester);
+      expect(app.timer.state.isPaused, isFalse);
+      expect(device.alerts.rings, 1);
+      expect(device.alerts.pause, isNull);
+      expect(pill('Tạm dừng'), findsOneWidget, reason: 'one pause left');
+      await close(tester);
+    });
+
+    testWidgets('hold to stop works while paused', (tester) async {
+      final app = await launch(tester);
+      await tester.tap(find.text('Bắt đầu'));
+      await settle(tester);
+      await tester.pump(const Duration(minutes: 3));
+      await tester.tap(pill('Tạm dừng'));
+      await settle(tester);
+      await holdToStop(tester);
+      expect(app.timer.state.phase, TimerPhase.idle);
+      final session = app.sessions
+          .between(DateTime.utc(2000), DateTime.utc(2100))
+          .single;
+      expect(session.pauses, 1);
+      await close(tester);
+    });
+
+    testWidgets('no pause button in exam mode', (tester) async {
+      final app = await launch(tester);
+      app.tasks.save(app.timer.task.copyWith(examMode: true));
+      await settle(tester);
+      await tester.tap(find.text('Bắt đầu'));
+      await settle(tester);
+      expect(pill('Tạm dừng'), findsNothing);
+      expect(find.textContaining('tạm dừng'), findsNothing);
+      await close(tester);
+    });
   });
 
   testWidgets('letting go early does not stop', (tester) async {
@@ -339,6 +424,12 @@ void main() {
       await tester.tap(find.text('Bắt đầu'));
       await settle(tester);
       expect(tester.takeException(), isNull);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Tạm dừng'));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.widgetWithText(FilledButton, 'Tiếp tục'));
+      await settle(tester);
 
       await tester.pump(const Duration(minutes: 25));
       await settle(tester);

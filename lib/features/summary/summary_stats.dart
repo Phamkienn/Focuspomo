@@ -14,15 +14,24 @@ enum SummarySpan {
   final String label;
 }
 
-/// A day, week or month: [from, to) in local time.
+/// A day, week or month: the days [from, to) (local dates at midnight).
+/// With a [dayStartHour], each day runs from that hour to the same hour
+/// the next day: the period's time is [start, end).
 class Period {
-  const Period._(this.span, this.from, this.to, this._firstWeekday);
+  const Period._(
+    this.span,
+    this.from,
+    this.to,
+    this._firstWeekday,
+    this.dayStartHour,
+  );
 
   /// The period of [span] holding [day].
   factory Period.of(
     SummarySpan span,
     DateTime day, {
     int firstWeekday = DateTime.monday,
+    int dayStartHour = 0,
   }) {
     final from = switch (span) {
       SummarySpan.day => startOfDay(day),
@@ -34,19 +43,34 @@ class Period {
       SummarySpan.week => addDays(from, 7),
       SummarySpan.month => DateTime(from.year, from.month + 1),
     };
-    return Period._(span, from, to, firstWeekday);
+    return Period._(span, from, to, firstWeekday, dayStartHour);
   }
 
   final SummarySpan span;
   final DateTime from;
   final DateTime to;
   final int _firstWeekday;
+  final int dayStartHour;
 
-  Period get previous =>
-      Period.of(span, addDays(from, -1), firstWeekday: _firstWeekday);
-  Period get next => Period.of(span, to, firstWeekday: _firstWeekday);
+  /// When the period begins and ends.
+  DateTime get start => dayBegins(from, dayStartHour);
+  DateTime get end => dayBegins(to, dayStartHour);
 
-  bool contains(DateTime t) => !t.isBefore(from) && t.isBefore(to);
+  Period get previous => Period.of(
+    span,
+    addDays(from, -1),
+    firstWeekday: _firstWeekday,
+    dayStartHour: dayStartHour,
+  );
+  Period get next => Period.of(
+    span,
+    to,
+    firstWeekday: _firstWeekday,
+    dayStartHour: dayStartHour,
+  );
+
+  /// Whether the (logical) [day] is one of the period's days.
+  bool contains(DateTime day) => !day.isBefore(from) && day.isBefore(to);
 
   /// Each day of the period, at midnight.
   List<DateTime> get days => [
@@ -76,10 +100,13 @@ class Period {
 
   @override
   bool operator ==(Object other) =>
-      other is Period && other.span == span && other.from == from;
+      other is Period &&
+      other.span == span &&
+      other.from == from &&
+      other.dayStartHour == dayStartHour;
 
   @override
-  int get hashCode => Object.hash(span, from);
+  int get hashCode => Object.hash(span, from, dayStartHour);
 }
 
 /// Focus time and tomatoes of one task in a period.
@@ -96,7 +123,11 @@ class TaskShare {
 
 /// What happened in a list of sessions.
 class PeriodStats {
-  PeriodStats(this.sessions, {String Function(FocusSession)? nameOf}) {
+  PeriodStats(
+    this.sessions, {
+    String Function(FocusSession)? nameOf,
+    this.dayStartHour = 0,
+  }) {
     final byKey = <String, TaskShare>{};
     for (final s in sessions) {
       seconds += s.focusedSeconds;
@@ -110,7 +141,7 @@ class PeriodStats {
       );
       share.seconds += s.focusedSeconds;
       happy ? share.completed++ : share.stopped++;
-      final day = startOfDay(s.start.toLocal());
+      final day = logicalDay(s.start.toLocal(), dayStartHour);
       _byDay[day] = (_byDay[day] ?? 0) + s.focusedSeconds;
     }
     tasks = byKey.values.toList()
@@ -118,6 +149,7 @@ class PeriodStats {
   }
 
   final List<FocusSession> sessions;
+  final int dayStartHour;
   int seconds = 0;
   int completed = 0;
   int stopped = 0;
@@ -137,8 +169,8 @@ int? percentChange(num current, num previous) =>
 
 /// Days in a row, up to today, with at least one finished session. Today
 /// still counts as part of the streak before its first session.
-int streak(Iterable<DateTime> starts, DateTime today) {
-  final days = {for (final t in starts) startOfDay(t.toLocal())};
+int streak(Iterable<DateTime> starts, DateTime today, {int dayStartHour = 0}) {
+  final days = {for (final t in starts) logicalDay(t.toLocal(), dayStartHour)};
   var day = startOfDay(today);
   if (!days.contains(day)) day = addDays(day, -1);
   var count = 0;

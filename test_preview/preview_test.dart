@@ -122,6 +122,26 @@ void main() {
     await close(tester, services);
   });
 
+  // A pause for an interruption.
+  testWidgets('screenshot phone paused', (tester) async {
+    final services = await launch(
+      tester,
+      const Size(384, 832),
+      3,
+      Brightness.light,
+    );
+    await tester.tap(find.text('Bắt đầu'));
+    await tester.pump();
+    await tester.pump(const Duration(minutes: 7, seconds: 12));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.widgetWithText(FilledButton, 'Tạm dừng'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 48));
+    await tester.pump(const Duration(milliseconds: 400));
+    await shoot('phone-paused');
+    await close(tester, services);
+  });
+
   testWidgets('screenshot phone tasks', (tester) async {
     final services = await launch(
       tester,

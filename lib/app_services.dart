@@ -48,7 +48,9 @@ class AppServices {
       alerts: SettingsAwareAlerts(alerts, settings),
       clock: clock,
       device: device,
+      rules: () => settings.value.timerRules,
     );
+    settings.addListener(timer.rulesChanged);
     return AppServices._(
       db: db,
       clock: clock,

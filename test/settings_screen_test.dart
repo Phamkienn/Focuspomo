@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pomo/app.dart';
 import 'package:pomo/app_services.dart';
+import 'package:pomo/domain/timer_engine.dart';
 import 'package:pomo/features/settings/settings_controller.dart';
 import 'package:pomo/features/settings/settings_screen.dart';
 import 'package:pomo/theme/pomo_theme.dart';
@@ -39,6 +40,23 @@ void main() {
     await tester.tap(find.byTooltip('Cài đặt'));
     await settle(tester);
     expect(find.byType(SettingsScreen), findsOneWidget);
+  }
+
+  /// Scrolls the settings list until [finder] shows.
+  Future<void> reveal(WidgetTester tester, Finder finder) async {
+    await tester.scrollUntilVisible(
+      finder,
+      120,
+      scrollable: find
+          .descendant(
+            of: find.byType(SettingsScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    // Into the middle, clear of the edges.
+    await Scrollable.ensureVisible(tester.element(finder), alignment: 0.5);
+    await tester.pump();
   }
 
   Brightness brightness(WidgetTester tester) =>
@@ -100,10 +118,11 @@ void main() {
     final app = await launch(tester);
     await openSettings(tester);
 
+    await reveal(tester, find.text('Âm thanh'));
     await tester.tap(find.text('Âm thanh'));
     await settle(tester);
     expect(app.settings.value.sound, isFalse);
-    await tester.tap(find.byType(Switch).at(1)); // Rung nhẹ
+    await tester.tap(find.text('Rung nhẹ'));
     await settle(tester);
     expect(app.settings.value.haptics, isFalse);
 
@@ -122,6 +141,7 @@ void main() {
   testWidgets('the week can start on Sunday', (tester) async {
     final app = await launch(tester);
     await openSettings(tester);
+    await reveal(tester, find.text('Thứ Hai'));
     expect(find.text('Thứ Hai'), findsOneWidget);
 
     await tester.tap(find.text('Tuần bắt đầu từ'));
@@ -136,6 +156,7 @@ void main() {
   testWidgets('no tilt switch where there is no tilt sensor', (tester) async {
     final app = await launch(tester); // the test host has no sensor
     await openSettings(tester);
+    await reveal(tester, find.text('Máy này không có cảm biến nghiêng'));
     expect(find.text('Máy này không có cảm biến nghiêng'), findsOneWidget);
     await tester.tap(find.text('Lăn theo độ nghiêng'));
     await settle(tester);
@@ -154,10 +175,62 @@ void main() {
         ),
       ),
     );
+    await reveal(tester, find.text('Nghiêng máy, cà chua lăn theo'));
     expect(find.text('Nghiêng máy, cà chua lăn theo'), findsOneWidget);
     await tester.tap(find.text('Lăn theo độ nghiêng'));
     await tester.pump();
     expect(app.settings.value.tilt, isFalse);
+    await close(tester);
+  });
+
+  testWidgets('pause, auto-continue and day start settings', (tester) async {
+    final app = await launch(tester);
+    await openSettings(tester);
+    expect(find.text('2 lần'), findsOneWidget);
+    expect(find.text('5 phút'), findsOneWidget);
+
+    await tester.tap(find.text('Tạm dừng khi bị gián đoạn'));
+    await settle(tester);
+    await tester.tap(find.text('3 lần').last);
+    await settle(tester);
+    expect(app.settings.value.maxPauses, 3);
+    expect(app.timer.rules.maxPauses, 3);
+
+    await tester.tap(find.text('Mỗi lần tối đa'));
+    await settle(tester);
+    await tester.tap(find.text('10 phút').last);
+    await settle(tester);
+    expect(app.timer.rules.pauseMinutes, 10);
+
+    await tester.tap(find.text('Tự chạy tiếp'));
+    await settle(tester);
+    expect(app.timer.rules.autoContinue, isTrue);
+
+    // Pausing off: the length has nothing to set.
+    await tester.tap(find.text('Tạm dừng khi bị gián đoạn'));
+    await settle(tester);
+    await tester.tap(find.text('Tắt').last);
+    await settle(tester);
+    expect(app.settings.value.maxPauses, 0);
+    await tester.tap(find.text('Mỗi lần tối đa'));
+    await settle(tester);
+    expect(find.text('15 phút'), findsNothing, reason: 'no menu');
+
+    await reveal(tester, find.text('Ngày mới bắt đầu lúc'));
+    expect(find.text('0:00'), findsOneWidget);
+    await tester.tap(find.text('Ngày mới bắt đầu lúc'));
+    await settle(tester);
+    await tester.tap(find.text('4:00').last);
+    await settle(tester);
+    expect(app.settings.value.dayStartHour, 4);
+
+    await close(tester);
+    final again = await launch(tester);
+    final s = again.settings.value;
+    expect(
+      (s.maxPauses, s.pauseMinutes, s.autoContinue, s.dayStartHour),
+      (0, 10, true, 4),
+    );
     await close(tester);
   });
 
@@ -169,8 +242,16 @@ void main() {
         haptics: false,
         tilt: false,
         firstWeekday: DateTime.sunday,
+        maxPauses: 3,
+        pauseMinutes: 10,
+        autoContinue: true,
+        dayStartHour: 4,
       );
       expect(AppSettings.fromJson(s.toJson()), s);
+      expect(
+        s.timerRules,
+        const TimerRules(maxPauses: 3, pauseMinutes: 10, autoContinue: true),
+      );
     });
 
     test('anything unknown falls back to the defaults', () {
@@ -180,6 +261,10 @@ void main() {
           'theme': 'neon',
           'sound': 'yes',
           'firstWeekday': 3,
+          'maxPauses': 7,
+          'pauseMinutes': -1,
+          'autoContinue': 'on',
+          'dayStartHour': 12,
         }),
         const AppSettings(),
       );
