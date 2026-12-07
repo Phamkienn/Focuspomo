@@ -167,6 +167,27 @@ void main() {
     });
   }
 
+  // Back to idle after a cycle and a break: the banner and "Về cycle 1"
+  // fit beside Start on a phone on its side (v1.1.0).
+  for (final (name, size, dpr) in [
+    ('phone-landscape-next', const Size(832, 384), 3.0),
+    ('ipad-landscape-next', const Size(1180, 820), 2.0),
+  ]) {
+    testWidgets('screenshot $name', (tester) async {
+      final services = await launch(tester, size, dpr, Brightness.light);
+      await tester.tap(find.text('Bắt đầu'));
+      await tester.pump();
+      await tester.pump(const Duration(minutes: 25, seconds: 2));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Nghỉ ngắn 5 phút'));
+      await tester.pump();
+      await tester.pump(const Duration(minutes: 5, seconds: 2));
+      await frames(tester, 1500);
+      await shoot(name);
+      await close(tester, services);
+    });
+  }
+
   // A pause for an interruption.
   testWidgets('screenshot phone paused', (tester) async {
     final services = await launch(

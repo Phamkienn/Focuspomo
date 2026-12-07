@@ -1,3 +1,4 @@
+import AVFoundation
 import Flutter
 import UIKit
 import UserNotifications
@@ -21,6 +22,50 @@ import UserNotifications
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "PomoScreenPlugin") {
       PomoScreenPlugin.register(with: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "PomoSoundPlugin") {
+      PomoSoundPlugin.register(with: registrar)
+    }
+  }
+}
+
+/// Pomo's own short sounds ("pomo/sound"; assets/sounds, made by
+/// tool/make_sounds.py). The ambient audio session mixes them over music
+/// without pausing it, and keeps them quiet when the iPad is muted.
+final class PomoSoundPlugin: NSObject, FlutterPlugin {
+  private let registrar: FlutterPluginRegistrar
+  private var players: [String: AVAudioPlayer] = [:]
+
+  init(registrar: FlutterPluginRegistrar) {
+    self.registrar = registrar
+  }
+
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(name: "pomo/sound", binaryMessenger: registrar.messenger())
+    registrar.addMethodCallDelegate(PomoSoundPlugin(registrar: registrar), channel: channel)
+  }
+
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "load":
+      try? AVAudioSession.sharedInstance().setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+      for asset in (call.arguments as? [String: Any] ?? [:]).keys where players[asset] == nil {
+        let key = registrar.lookupKey(forAsset: asset)
+        guard let path = Bundle.main.path(forResource: key, ofType: nil),
+              let player = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: path))
+        else { continue }
+        player.prepareToPlay()
+        players[asset] = player
+      }
+      result(nil)
+    case "play":
+      if let asset = call.arguments as? String, let player = players[asset] {
+        player.currentTime = 0
+        player.play()
+      }
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
   }
 }
 
@@ -35,6 +80,12 @@ final class PomoScreenPlugin: NSObject, FlutterPlugin {
   }
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    if call.method == "keepOn" {
+      // A focus or break runs: the iPad does not dim while Pomo is open.
+      UIApplication.shared.isIdleTimerDisabled = (call.arguments as? Bool) ?? false
+      result(nil)
+      return
+    }
     guard call.method == "rotation" else {
       result(FlutterMethodNotImplemented)
       return
@@ -125,16 +176,13 @@ final class PomoNotifyPlugin: NSObject, FlutterPlugin {
     }
   }
 
-  /// Show the alert as a banner with sound even when the app is open.
+  /// Pomo is open: it shows time's up itself and plays its own sound
+  /// (v1.1.0), so the alert stays out of the way.
   func userNotificationCenter(
     _ center: UNUserNotificationCenter,
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-    guard Self.ids.contains(notification.request.identifier) else {
-      completionHandler([])
-      return
-    }
-    completionHandler([.banner, .list, .sound])
+    completionHandler([])
   }
 }

@@ -15,9 +15,6 @@
     <uses-permission
         android:name="android.permission.SCHEDULE_EXACT_ALARM"
         android:maxSdkVersion="32" />
-    <!-- Android 16+: the countdown may show as a Live Update (status bar chip,
-         top of the lock screen). Granted at install; the user can turn it off. -->
-    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <application
         android:label="Pomo"

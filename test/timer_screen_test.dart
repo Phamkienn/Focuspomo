@@ -9,8 +9,10 @@ import 'package:pomo/domain/timer_engine.dart';
 import 'package:pomo/features/tasks/task_editor_screen.dart';
 import 'package:pomo/features/timer/cycle_dots.dart';
 import 'package:pomo/features/timer/duration_ruler.dart';
+import 'package:pomo/features/timer/rolling_clock.dart';
 import 'package:pomo/features/timer/tomato_mascot.dart';
 import 'package:pomo/services/app_blocker.dart';
+import 'package:pomo/services/timer_alerts.dart';
 
 import 'support/test_app.dart';
 
@@ -423,6 +425,45 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('sounds follow the flow; the screen stays on while running', (
+    tester,
+  ) async {
+    await launch(tester);
+    final alerts = device.alerts;
+    expect(alerts.screenOn, isFalse);
+
+    await tester.tap(find.text('Bắt đầu'));
+    await settle(tester);
+    expect(alerts.screenOn, isTrue);
+    await tester.tap(find.widgetWithText(FilledButton, 'Tạm dừng'));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Tiếp tục'));
+    await settle(tester);
+    await tester.pump(const Duration(minutes: 25));
+    await settle(tester);
+    expect(alerts.screenOn, isFalse, reason: 'waiting on the good-job card');
+    await tester.tap(find.text('Nghỉ ngắn 5 phút'));
+    await settle(tester);
+    expect(alerts.screenOn, isTrue);
+    await tester.pump(const Duration(minutes: 5));
+    await settle(tester);
+    await tester.tap(find.text('Bắt đầu'));
+    await settle(tester);
+    await holdToStop(tester);
+    expect(alerts.cues, [
+      TimerCue.start,
+      TimerCue.pause,
+      TimerCue.resume,
+      TimerCue.focusDone,
+      TimerCue.breakStart,
+      TimerCue.breakOver,
+      TimerCue.start,
+      TimerCue.stop,
+    ]);
+    expect(alerts.screenOn, isFalse);
+    await close(tester);
+  });
+
   // Window sizes of the three devices, plus a very small window.
   const sizes = <String, (Size, double)>{
     'Samsung phone': (Size(384, 832), 2.8125),
@@ -459,8 +500,9 @@ void main() {
     });
   }
 
-  // A phone on its side has little height: the details, the pause row and
-  // the hold bar each keep their own place (v1.0.0).
+  // A phone on its side has little height: the details, the button row and
+  // the hold bar each keep their own place (v1.0.0), also once a cycle is
+  // done (v1.1.0). The camera is on one side: the clock stays centered.
   const sideways = <String, (Size, double)>{
     'Samsung': (Size(832, 384), 2.8125),
     'Samsung with its bars': (Size(780, 360), 2.8125),
@@ -473,12 +515,19 @@ void main() {
       // The longest details: cycles and a note that blocking has no
       // permission yet.
       device.blocker.current = const BlockerStatus();
+      final phone = size.shortestSide < 600;
+      if (phone) {
+        tester.view.padding = FakeViewPadding(left: 36 * dpr, top: 24 * dpr);
+      }
       final app = await launch(tester, size: size, dpr: dpr);
       app.blocker.setList(
         const BlockList().withApp(
           const BlockedApp(id: 'com.zhiliaoapp.musically', label: 'TikTok'),
         ),
       );
+      final clock = tester.getRect(find.byType(RollingClock));
+      expect(clock.center.dx, closeTo(size.width / 2, 1));
+
       await tester.tap(find.text('Bắt đầu'));
       await settle(tester);
 
@@ -520,6 +569,29 @@ void main() {
         find.widgetWithText(FilledButton, 'Tiếp tục'),
         find.textContaining('Tự chạy tiếp sau'),
         ...hold,
+      ]);
+
+      // The cycle ends, a break, and back to idle in cycle 2: the banner
+      // and "back to cycle 1" join the details and Start.
+      await tester.tap(find.widgetWithText(FilledButton, 'Tiếp tục'));
+      await settle(tester);
+      await tester.pump(const Duration(minutes: 25));
+      await settle(tester);
+      await tester.tap(find.text('Nghỉ ngắn 5 phút'));
+      await settle(tester);
+      expectApart([
+        find.textContaining('Tiếp theo: cycle 2/4'),
+        find.byType(CycleDots),
+        find.widgetWithText(FilledButton, 'Dừng nghỉ'),
+      ]);
+      await tester.pump(const Duration(minutes: 5));
+      await settle(tester);
+      expectApart([
+        find.text('Học tập'),
+        find.text('Cycle 2/4'),
+        find.text('Hết giờ nghỉ · sẵn sàng chưa?'),
+        find.widgetWithText(FilledButton, 'Bắt đầu'),
+        find.widgetWithText(FilledButton, 'Về cycle 1'),
       ]);
       expect(tester.takeException(), isNull);
       await close(tester);

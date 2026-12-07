@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter, lerpDouble;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -30,9 +30,9 @@ import 'tomato_mascot.dart';
 /// - Start: the digits glide down to the middle and shrink a little, the
 ///   task and the button fade away, and the tomato pile drops off the
 ///   bottom of the screen.
-/// - Time's up: the digits dim, then the "good job" card zooms in from a
-///   blur.
-/// - Break: the card blurs away and the break countdown comes into focus.
+/// - Time's up: the digits dim, then the "good job" card zooms in as they
+///   fade out.
+/// - Break: the card fades away and the break countdown fades in.
 /// - Back to idle: everything returns, the pile rises, and the new tomato
 ///   drops onto it.
 /// - Tap the digits (idle): a ruler under them sets the task's focus length.
@@ -99,8 +99,10 @@ class _TimerScreenState extends State<TimerScreen>
   TimerPhase _running = TimerPhase.focus;
   bool _roll = false;
 
-  /// The card as it was when time was up, kept while it blurs away.
+  /// The card as it was when time was up, kept while it fades away.
   Widget? _doneCard;
+  Widget? _topBar;
+  bool? _topBarToday;
 
   @override
   void didChangeDependencies() {
@@ -283,7 +285,7 @@ class _TimerScreenState extends State<TimerScreen>
                       );
                     },
                   ),
-                  SafeArea(
+                  _CenteredSafeArea(
                     child: LayoutBuilder(
                       builder: (context, box) =>
                           _stage(context, box.biggest, settings),
@@ -301,17 +303,198 @@ class _TimerScreenState extends State<TimerScreen>
   Widget _stage(BuildContext context, Size size, AppSettings settings) {
     final timer = _timer!;
     final m = StageMetrics.of(size);
-    final s = m.scale;
-    final digitsFont = m.digitsFont;
+    // Everything but the digits.
+    final s = m.ui;
     final digitsHeight = m.digitsHeight;
     final idleY = m.idleY;
     final runY = m.runY;
     final startY = m.startY;
+    // On its side the screen has little height to spare. The buttons go
+    // in one row near the bottom (while running, above the hold band), and
+    // the details get what is left under the digits, shrunk if they must.
+    final landscape = m.landscape;
+    final rowHeight = math.max(56 * s, 48.0);
+    final idleRowTop = size.height - 16 * s - rowHeight;
+    final runRowTop =
+        size.height - HoldToStop.bandHeight(context, s) - 4 * s - rowHeight;
+
+    final state = timer.state;
+    final idle = _phase == TimerPhase.idle && !_adjusting;
+    final focusing = _phase == TimerPhase.focus;
+    final paused = focusing && state.isPaused;
+    final rules = timer.rules;
+    // No pause button in exam mode or with pausing turned off.
+    final pausing =
+        !timer.examMode && rules.maxPauses > 0 && rules.pauseMinutes > 0;
+    // Strict blocking: stopping a break takes a long hold too.
+    final blocker = _blocker!;
+    final strict = blocker.strictNow;
+
+    // The parts are built here, once per change of the timer, and only
+    // placed and faded below on every frame of a transition: rebuilding
+    // buttons and texts 60–120 times a second made Start, time's up and
+    // the break stutter (v1.1.0).
+    // The same top bar as last time unless the Hôm nay button came or
+    // went: Flutter then skips its three buttons when the timer starts.
+    final today = AppScope.of(context).notion.connected;
+    if (_topBar == null || _topBarToday != today) {
+      _topBarToday = today;
+      _topBar = _TopBar(
+        onSettings: widget.onSettings,
+        onSummary: widget.onSummary,
+        onCalendar: widget.onCalendar,
+        onToday: today ? () => showTodaySheet(context) : null,
+      );
+    }
+    final topBar = _topBar!;
+    final restLabel = Text(
+      state.restKind == RestKind.long ? 'Nghỉ dài' : 'Nghỉ ngắn',
+      style: _textStyle(context, 20 * s, FontWeight.w800),
+    );
+    final pausedLabel = Text(
+      'Tạm dừng',
+      style: _textStyle(context, 20 * s, FontWeight.w800),
+    );
+    final digits = RepaintBoundary(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: _DigitsButton(
+          enabled: _phase == TimerPhase.idle,
+          adjusting: _adjusting,
+          onTap: _adjusting ? _closeRuler : _openRuler,
+          // Paused: the digits stand still and step back.
+          child: AnimatedOpacity(
+            opacity: paused ? 0.4 : 1,
+            duration: const Duration(milliseconds: 250),
+            child: RollingClock(
+              text: _adjusting
+                  ? formatClock(Duration(minutes: _draft))
+                  : _digitsText(timer),
+              roll: _roll && !_adjusting,
+              style: TextStyle(
+                fontSize: m.digitsFont,
+                fontWeight: FontWeight.w800,
+                height: 1.05,
+                letterSpacing: -1.5 * m.scale,
+                color: context.pomo.textPrimary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final rulerBody = _shrinkIf(
+      landscape,
+      width: size.width,
+      alignment: Alignment.topCenter,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DurationRuler(
+            minutes: _draft,
+            min: PomoTask.minFocus,
+            max: PomoTask.maxFocus,
+            haptics: settings.haptics,
+            onChanged: (m) => setState(() => _draft = m),
+          ),
+          SizedBox(height: 6 * s),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 24 * s),
+            child: Text(
+              'phút tập trung · ${timer.task.name}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _textStyle(context, 15 * s, FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+    final rulerDone = _Pill(
+      label: 'Xong',
+      onPressed: _closeRuler,
+      scale: s,
+      primary: true,
+    );
+    final idleDetails = _shrinkIf(
+      landscape,
+      width: size.width,
+      alignment: Alignment.topCenter,
+      child: _IdleDetails(timer: timer, scale: s, row: landscape),
+    );
+    final runningDetails = _shrinkIf(
+      landscape,
+      width: size.width,
+      alignment: Alignment.topCenter,
+      child: _running == TimerPhase.rest
+          ? _RestDetails(timer: timer, blocker: blocker, scale: s)
+          : _FocusDetails(timer: timer, blocker: blocker, scale: s),
+    );
+    final startControls = Flex(
+      // Side by side on a screen turned sideways.
+      direction: landscape ? Axis.horizontal : Axis.vertical,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _Pill(
+          label: 'Bắt đầu',
+          onPressed: () => _start(settings),
+          scale: s,
+          primary: true,
+        ),
+        if (state.cycle > 1 && timer.run == null) ...[
+          SizedBox(width: 14 * s, height: 10 * s),
+          _Pill(
+            label: 'Về cycle 1',
+            onPressed: timer.finish,
+            scale: landscape ? s : s * 0.8,
+            minWidth: 0,
+          ),
+        ],
+      ],
+    );
+    final holdRest = HoldToStop(
+      label: 'Giữ 10 giây để dừng nghỉ',
+      holdFor: BlockerController.strictHold,
+      scale: s,
+      haptics: settings.haptics,
+      onStop: timer.stopRest,
+      child: const SizedBox.expand(),
+    );
+    final stopRest = _Pill(
+      label: 'Dừng nghỉ',
+      onPressed: timer.stopRest,
+      scale: s,
+    );
+    // The same long hold on every device, blocking or not.
+    final holdFocus = HoldToStop(
+      label: 'Giữ 10 giây để dừng',
+      holdFor: BlockerController.strictHold,
+      scale: s,
+      haptics: settings.haptics,
+      onStop: _stopFocus,
+      child: const SizedBox.expand(),
+    );
+    final pauseControl = _PauseControl(
+      paused: paused,
+      canPause: timer.canPause,
+      pausesLeft: timer.pausesLeft,
+      pauseMinutes: rules.pauseMinutes,
+      pauseLeft: timer.pauseLeft,
+      scale: s,
+      row: landscape,
+      onPause: () => _pause(settings),
+      onResume: () => _resume(settings),
+    );
+    if (_phase == TimerPhase.focusDone) {
+      _doneCard = RepaintBoundary(
+        child: _DoneCard(timer: timer, size: size, scale: s),
+      );
+    }
 
     return AnimatedBuilder(
       animation: Listenable.merge([_run, _done, _ruler]),
       builder: (context, _) {
-        final state = timer.state;
         final run = Curves.easeInOutCubic.transform(_run.value);
         final ruler = Curves.easeOutCubic.transform(_ruler.value);
         // Idle controls leave early and return late; running ones the
@@ -326,59 +509,40 @@ class _TimerScreenState extends State<TimerScreen>
         final card = Curves.easeOutCubic.transform(
           ((_done.value - 0.45) / 0.55).clamp(0.0, 1.0),
         );
-        final runningShown = runShown * (1 - card);
+        // What the card covers leaves faster than the card arrives, so the
+        // two never show through each other (no blur needed: v1.1.0).
+        final covered = (card * 2.5).clamp(0.0, 1.0);
+        final runningShown = runShown * (1 - covered);
 
         final digitsScale = lerpDouble(1, m.runDigits, run)!;
         final digitsY = lerpDouble(idleY, runY, run)!;
         final halfDigits = digitsHeight * digitsScale / 2;
         final belowTop = digitsY + halfDigits + 8 * s;
-        // On its side the screen has little height to spare. From the
-        // bottom up: the hold band, the pause or stop-break row, and the
-        // details get what is left under the digits, shrunk if they must.
-        final landscape = m.landscape;
-        final rowHeight = _PauseControl.rowHeight(s);
-        final rowTop =
-            size.height - HoldToStop.bandHeight(context, s) - 4 * s - rowHeight;
-        final detailsRoom = math.max(0.0, rowTop - 6 * s - belowTop);
-        final idle = _phase == TimerPhase.idle && !_adjusting;
-        final focusing = _phase == TimerPhase.focus;
-        final paused = focusing && state.isPaused;
-        final rules = timer.rules;
-        // No pause button in exam mode or with pausing turned off.
-        final pausing =
-            !timer.examMode && rules.maxPauses > 0 && rules.pauseMinutes > 0;
-        // Strict blocking: stopping takes a long hold.
-        final blocker = _blocker!;
-        final strict = blocker.strictNow;
+        final idleRoom = math.max(0.0, idleRowTop - 6 * s - belowTop);
+        final runRoom = math.max(0.0, runRowTop - 6 * s - belowTop);
 
-        if (_phase == TimerPhase.focusDone) {
-          _doneCard = _DoneCard(timer: timer, size: size, scale: s);
-        } else if (card == 0) {
-          _doneCard = null;
-        }
+        // Kept while the card fades out after the good-job screen.
+        final doneCard = _doneCard;
+        if (_phase != TimerPhase.focusDone && card == 0) _doneCard = null;
+
+        // What comes next is put in place, still invisible, on the frame
+        // the timer changes (that frame is rebuilt anyway), not halfway
+        // through the motion, where building it made the motion skip.
+        final running = _phase == TimerPhase.focus || _phase == TimerPhase.rest;
+        final showIdle = idleShown > 0 || (idle && _run.value > 0);
+        final showRunning = runningShown > 0 || (running && card == 0);
 
         return Stack(
           children: [
-            if (idleShown > 0)
+            if (showIdle)
               Positioned(
                 key: const ValueKey('top-bar'),
                 left: 0,
                 right: 0,
                 top: 0,
-                child: _Fade(
-                  opacity: idleShown,
-                  enabled: idle,
-                  child: _TopBar(
-                    onSettings: widget.onSettings,
-                    onSummary: widget.onSummary,
-                    onCalendar: widget.onCalendar,
-                    onToday: AppScope.of(context).notion.connected
-                        ? () => showTodaySheet(context)
-                        : null,
-                  ),
-                ),
+                child: _Fade(opacity: idleShown, enabled: idle, child: topBar),
               ),
-            if (runningShown > 0 && _running == TimerPhase.rest)
+            if (showRunning && _running == TimerPhase.rest)
               Positioned(
                 key: const ValueKey('rest-label'),
                 left: 0,
@@ -387,18 +551,10 @@ class _TimerScreenState extends State<TimerScreen>
                 height: digitsY - halfDigits,
                 child: Align(
                   alignment: Alignment.bottomCenter,
-                  child: Opacity(
-                    opacity: runningShown,
-                    child: Text(
-                      state.restKind == RestKind.long
-                          ? 'Nghỉ dài'
-                          : 'Nghỉ ngắn',
-                      style: _textStyle(context, 20 * s, FontWeight.w800),
-                    ),
-                  ),
+                  child: Opacity(opacity: runningShown, child: restLabel),
                 ),
               ),
-            if (runningShown > 0 && _running == TimerPhase.focus)
+            if (showRunning && _running == TimerPhase.focus)
               Positioned(
                 key: const ValueKey('paused-label'),
                 left: 0,
@@ -410,52 +566,19 @@ class _TimerScreenState extends State<TimerScreen>
                   child: AnimatedOpacity(
                     opacity: paused ? runningShown : 0,
                     duration: const Duration(milliseconds: 250),
-                    child: Text(
-                      'Tạm dừng',
-                      style: _textStyle(context, 20 * s, FontWeight.w800),
-                    ),
+                    child: pausedLabel,
                   ),
                 ),
               ),
             _centeredAt(
               key: const ValueKey('digits'),
               y: digitsY,
-              child: _blurred(
-                sigma: 10 * card,
-                child: Opacity(
-                  opacity: (1 - 0.55 * dim) * (1 - card),
-                  child: Transform.scale(
-                    scale: digitsScale,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: _DigitsButton(
-                        enabled: _phase == TimerPhase.idle,
-                        adjusting: _adjusting,
-                        onTap: _adjusting ? _closeRuler : _openRuler,
-                        // Paused: the digits stand still and step back.
-                        child: AnimatedOpacity(
-                          opacity: paused ? 0.4 : 1,
-                          duration: const Duration(milliseconds: 250),
-                          child: RollingClock(
-                            text: _adjusting
-                                ? formatClock(Duration(minutes: _draft))
-                                : _digitsText(timer),
-                            roll: _roll && !_adjusting,
-                            style: TextStyle(
-                              fontSize: digitsFont,
-                              fontWeight: FontWeight.w800,
-                              height: 1.05,
-                              letterSpacing: -1.5 * s,
-                              color: context.pomo.textPrimary,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+              // The good-job card zooms in over the digits as they fade.
+              child: Opacity(
+                opacity: (1 - 0.55 * dim) * (1 - covered),
+                child: Transform.scale(
+                  scale: digitsScale * (1 - 0.08 * card),
+                  child: digits,
                 ),
               ),
             ),
@@ -465,168 +588,91 @@ class _TimerScreenState extends State<TimerScreen>
                 left: 0,
                 right: 0,
                 top: belowTop,
+                height: landscape ? idleRoom : null,
                 child: IgnorePointer(
                   ignoring: !_adjusting,
                   child: Opacity(
                     opacity: ruler,
                     child: Transform.translate(
                       offset: Offset(0, 18 * s * (1 - ruler)),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          DurationRuler(
-                            minutes: _draft,
-                            min: PomoTask.minFocus,
-                            max: PomoTask.maxFocus,
-                            haptics: settings.haptics,
-                            onChanged: (m) => setState(() => _draft = m),
-                          ),
-                          SizedBox(height: 6 * s),
-                          Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 24 * s),
-                            child: Text(
-                              'phút tập trung · ${timer.task.name}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: _textStyle(
-                                context,
-                                15 * s,
-                                FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                      child: rulerBody,
                     ),
                   ),
                 ),
               ),
-              _centeredAt(
+              _lower(
                 key: const ValueKey('ruler-done'),
+                landscape: landscape,
                 y: startY,
+                rowTop: idleRowTop,
+                rowHeight: rowHeight,
                 child: _Fade(
                   opacity: ruler,
                   enabled: _adjusting,
-                  child: _Pill(
-                    label: 'Xong',
-                    onPressed: _closeRuler,
-                    scale: s,
-                    primary: true,
-                  ),
+                  child: rulerDone,
                 ),
               ),
             ],
-            if (idleShown > 0)
+            if (showIdle)
               Positioned(
                 key: const ValueKey('idle-below'),
                 left: 0,
                 right: 0,
                 top: belowTop,
+                height: landscape ? idleRoom : null,
                 child: _Fade(
                   opacity: idleShown,
                   enabled: idle,
-                  child: _IdleDetails(timer: timer, scale: s),
+                  child: idleDetails,
                 ),
               ),
-            if (runningShown > 0)
+            if (showRunning)
               Positioned(
                 key: const ValueKey('running-below'),
                 left: 0,
                 right: 0,
                 top: belowTop,
-                height: landscape ? detailsRoom : null,
-                child: Opacity(
-                  opacity: runningShown,
-                  child: _shrinkIf(
-                    landscape,
-                    width: size.width,
-                    alignment: Alignment.topCenter,
-                    child: _running == TimerPhase.rest
-                        ? _RestDetails(timer: timer, blocker: blocker, scale: s)
-                        : _FocusDetails(
-                            timer: timer,
-                            blocker: blocker,
-                            scale: s,
-                          ),
-                  ),
+                height: landscape ? runRoom : null,
+                child: IgnorePointer(
+                  ignoring: runningShown == 0,
+                  child: Opacity(opacity: runningShown, child: runningDetails),
                 ),
               ),
-            if (idleShown > 0)
-              _centeredAt(
+            if (showIdle)
+              _lower(
                 key: const ValueKey('start'),
+                landscape: landscape,
                 y: startY,
+                rowTop: idleRowTop,
+                rowHeight: rowHeight,
                 child: _Fade(
                   opacity: idleShown,
                   enabled: idle,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _Pill(
-                        label: 'Bắt đầu',
-                        onPressed: () => _start(settings),
-                        scale: s,
-                        primary: true,
-                      ),
-                      if (state.cycle > 1 && timer.run == null) ...[
-                        SizedBox(height: 10 * s),
-                        _Pill(
-                          label: 'Về cycle 1',
-                          onPressed: timer.finish,
-                          scale: s * 0.8,
-                          minWidth: 0,
-                        ),
-                      ],
-                    ],
-                  ),
+                  child: startControls,
                 ),
               ),
             if (_phase == TimerPhase.rest && strict)
               Positioned.fill(
                 key: const ValueKey('hold-rest'),
-                child: Opacity(
-                  opacity: runningShown,
-                  child: HoldToStop(
-                    label: 'Giữ 10 giây để dừng nghỉ',
-                    holdFor: BlockerController.strictHold,
-                    scale: s,
-                    haptics: settings.haptics,
-                    onStop: timer.stopRest,
-                    child: const SizedBox.expand(),
-                  ),
-                ),
+                child: Opacity(opacity: runningShown, child: holdRest),
               )
-            else if (runningShown > 0 && _running == TimerPhase.rest)
+            else if (showRunning && _running == TimerPhase.rest)
               _lower(
                 key: const ValueKey('stop-rest'),
                 landscape: landscape,
                 y: m.lowerY(belowTop, portrait: 0.74),
-                rowTop: rowTop,
+                rowTop: runRowTop,
                 rowHeight: rowHeight,
                 child: _Fade(
                   opacity: runningShown,
                   enabled: _phase == TimerPhase.rest,
-                  child: _Pill(
-                    label: 'Dừng nghỉ',
-                    onPressed: timer.stopRest,
-                    scale: landscape ? s * 0.85 : s,
-                  ),
+                  child: stopRest,
                 ),
               ),
             if (_phase == TimerPhase.focus)
               Positioned.fill(
                 key: const ValueKey('hold'),
-                child: Opacity(
-                  opacity: runShown,
-                  // The same long hold on every device, blocking or not.
-                  child: HoldToStop(
-                    label: 'Giữ 10 giây để dừng',
-                    holdFor: BlockerController.strictHold,
-                    scale: s,
-                    haptics: settings.haptics,
-                    onStop: _stopFocus,
-                    child: const SizedBox.expand(),
-                  ),
-                ),
+                child: Opacity(opacity: runShown, child: holdFocus),
               ),
             // Above the hold layer, so a tap here pauses instead of holding.
             if (focusing && pausing)
@@ -634,36 +680,21 @@ class _TimerScreenState extends State<TimerScreen>
                 key: const ValueKey('pause'),
                 landscape: landscape,
                 y: m.lowerY(belowTop),
-                rowTop: rowTop,
+                rowTop: runRowTop,
                 rowHeight: rowHeight,
-                child: Opacity(
-                  opacity: runShown,
-                  child: _PauseControl(
-                    paused: paused,
-                    canPause: timer.canPause,
-                    pausesLeft: timer.pausesLeft,
-                    pauseMinutes: rules.pauseMinutes,
-                    pauseLeft: timer.pauseLeft,
-                    scale: s,
-                    row: landscape,
-                    onPause: () => _pause(settings),
-                    onResume: () => _resume(settings),
-                  ),
-                ),
+                child: Opacity(opacity: runShown, child: pauseControl),
               ),
-            if (card > 0 && _doneCard != null)
+            if (doneCard != null &&
+                (card > 0 || _phase == TimerPhase.focusDone))
               Positioned.fill(
                 key: const ValueKey('done'),
                 child: IgnorePointer(
-                  ignoring: _phase != TimerPhase.focusDone,
-                  child: _blurred(
-                    sigma: 12 * (1 - card),
-                    child: Opacity(
-                      opacity: card,
-                      child: Transform.scale(
-                        scale: 1.18 - 0.18 * card,
-                        child: _doneCard,
-                      ),
+                  ignoring: _phase != TimerPhase.focusDone || card < 0.3,
+                  child: Opacity(
+                    opacity: card,
+                    child: Transform.scale(
+                      scale: 1.18 - 0.18 * card,
+                      child: doneCard,
                     ),
                   ),
                 ),
@@ -736,18 +767,6 @@ class _TimerScreenState extends State<TimerScreen>
       child: SizedBox(width: width, child: child),
     );
   }
-
-  static Widget _blurred({required double sigma, required Widget child}) {
-    if (sigma < 0.05) return child;
-    return ImageFiltered(
-      imageFilter: ImageFilter.blur(
-        sigmaX: sigma,
-        sigmaY: sigma,
-        tileMode: TileMode.decal,
-      ),
-      child: child,
-    );
-  }
 }
 
 TextStyle _textStyle(BuildContext context, double size, FontWeight weight) =>
@@ -776,6 +795,7 @@ class StageMetrics {
     required this.startY,
     required this.runDigits,
     required this.height,
+    required this.ui,
   });
 
   factory StageMetrics.of(Size size) {
@@ -797,6 +817,9 @@ class StageMetrics {
         startY: math.max(size.height * 0.66, below + 112 * s),
         runDigits: 0.95,
         height: size.height,
+        // The digits take the height; the words and buttons around them
+        // need not grow with them (v1.1.0).
+        ui: math.min(s, (s * 0.75).clamp(0.72, 1.4)),
       );
     }
     final s = math
@@ -815,14 +838,18 @@ class StageMetrics {
       startY: math.max(size.height * 0.64, below + 150 * s),
       runDigits: 0.86,
       height: size.height,
+      ui: s,
     );
   }
 
   final bool landscape;
 
-  /// How much larger than a phone in portrait everything around the clock
-  /// is drawn.
+  /// How much larger than a phone in portrait the clock is drawn.
   final double scale;
+
+  /// The same for the words and buttons around it: as [scale] in
+  /// portrait, smaller on a screen turned sideways.
+  final double ui;
 
   /// The digits' center while idle, and while a focus or break runs.
   final double idleY;
@@ -860,7 +887,7 @@ class _Fade extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return IgnorePointer(
-      ignoring: !enabled,
+      ignoring: !enabled || opacity == 0,
       child: Opacity(opacity: opacity, child: child),
     );
   }
@@ -897,6 +924,32 @@ class _DigitsButton extends StatelessWidget {
 
 /// The tomato pile behind the timer. It falls away off the bottom when a
 /// cycle starts and rises back when the timer is idle again.
+/// Like [SafeArea], but the same inset on the left and the right: a
+/// phone on its side has the camera on one side only, and the clock
+/// should still sit in the middle of the screen.
+class _CenteredSafeArea extends StatelessWidget {
+  const _CenteredSafeArea({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final pad = MediaQuery.paddingOf(context);
+    final side = math.max(pad.left, pad.right);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(side, pad.top, side, pad.bottom),
+      child: MediaQuery.removePadding(
+        context: context,
+        removeLeft: true,
+        removeTop: true,
+        removeRight: true,
+        removeBottom: true,
+        child: child,
+      ),
+    );
+  }
+}
+
 class _PileLayer extends StatelessWidget {
   const _PileLayer({required this.run, required this.child});
 
@@ -919,7 +972,9 @@ class _PileLayer extends StatelessWidget {
           ),
         );
       },
-      child: child,
+      // Painted on its own layer: sliding it away at Start moves the layer
+      // instead of painting every tomato again.
+      child: RepaintBoundary(child: child),
     );
   }
 }
@@ -958,10 +1013,17 @@ class _Background extends StatelessWidget {
 // Under the digits ------------------------------------------------------------
 
 class _IdleDetails extends StatelessWidget {
-  const _IdleDetails({required this.timer, required this.scale});
+  const _IdleDetails({
+    required this.timer,
+    required this.scale,
+    this.row = false,
+  });
 
   final TimerController timer;
   final double scale;
+
+  /// Little height: the study session's note on one line.
+  final bool row;
 
   @override
   Widget build(BuildContext context) {
@@ -977,7 +1039,7 @@ class _IdleDetails extends StatelessWidget {
         ),
         if (timer.run case final run?) ...[
           SizedBox(height: 10 * s),
-          _RunNote(timer: timer, run: run, scale: s),
+          _RunNote(timer: timer, run: run, scale: s, row: row),
         ],
         if (state.totalCycles > 1) ...[
           SizedBox(height: 12 * s),
@@ -1009,11 +1071,17 @@ class _IdleDetails extends StatelessWidget {
 
 /// In a study session: which block is next, and a way out.
 class _RunNote extends StatelessWidget {
-  const _RunNote({required this.timer, required this.run, required this.scale});
+  const _RunNote({
+    required this.timer,
+    required this.run,
+    required this.scale,
+    this.row = false,
+  });
 
   final TimerController timer;
   final SessionRun run;
   final double scale;
+  final bool row;
 
   @override
   Widget build(BuildContext context) {
@@ -1025,26 +1093,41 @@ class _RunNote extends StatelessWidget {
         'block ${timer.runIndex + 1}/${run.blocks.length}',
       block.label,
     ].join(' · ');
+    final leave = TextButton(
+      onPressed: timer.leaveRun,
+      child: Text(
+        'Rời buổi này',
+        style: TextStyle(fontSize: 14 * s, fontWeight: FontWeight.w800),
+      ),
+    );
+    final note = Text(
+      text,
+      textAlign: TextAlign.center,
+      maxLines: row ? 1 : 2,
+      overflow: TextOverflow.ellipsis,
+      style: _textStyle(context, 14 * s, FontWeight.w700),
+    );
+    if (row) {
+      return Padding(
+        padding: EdgeInsets.symmetric(horizontal: 24 * s),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: note),
+            SizedBox(width: 4 * s),
+            leave,
+          ],
+        ),
+      );
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 24 * s),
-          child: Text(
-            text,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: _textStyle(context, 14 * s, FontWeight.w700),
-          ),
+          child: note,
         ),
-        TextButton(
-          onPressed: timer.leaveRun,
-          child: Text(
-            'Rời buổi này',
-            style: TextStyle(fontSize: 14 * s, fontWeight: FontWeight.w800),
-          ),
-        ),
+        leave,
       ],
     );
   }
@@ -1184,9 +1267,6 @@ class _PauseControl extends StatelessWidget {
     this.row = false,
   });
 
-  /// The height of a [row]: one button, and never less than a finger.
-  static double rowHeight(double scale) => math.max(56 * scale * 0.85, 48);
-
   final bool paused;
   final bool canPause;
   final int pausesLeft;
@@ -1203,12 +1283,7 @@ class _PauseControl extends StatelessWidget {
     final caption = _textStyle(context, 14 * s, FontWeight.w700);
     if (paused) {
       return _pair(
-        _Pill(
-          label: 'Tiếp tục',
-          onPressed: onResume,
-          scale: row ? s * 0.85 : s,
-          primary: true,
-        ),
+        _Pill(label: 'Tiếp tục', onPressed: onResume, scale: s, primary: true),
         Text('Tự chạy tiếp sau ${formatClock(pauseLeft)}', style: caption),
       );
     }

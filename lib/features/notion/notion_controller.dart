@@ -250,6 +250,7 @@ class NotionController extends ChangeNotifier
     NotionTransport Function()? transport,
     this._sleep,
     this.autoSync = true,
+    this.syncDelay = Duration.zero,
   }) : _dayStartHour = dayStartHour ?? (() => 0),
        _transport = transport ?? NotionHttp.new {
     _load();
@@ -307,6 +308,11 @@ class NotionController extends ChangeNotifier
   /// Off in tests: no timers, no sync on start.
   final bool autoSync;
 
+  /// How long a sync asked for by the timer (a session started or ended,
+  /// a block done) waits. The app waits a moment, so the request and its
+  /// answer don't land in the middle of the Start or time's-up animation.
+  final Duration syncDelay;
+
   NotionLink? _link;
   List<ScheduleEntry> _entries = const [];
   DateTime? _syncedAt;
@@ -319,6 +325,7 @@ class NotionController extends ChangeNotifier
   DateTime? _logLookedAt;
   Timer? _timer;
   Timer? _again;
+  Timer? _soon;
   bool _disposed = false;
 
   /// Called when sessions came from the Focus Log (the timer's
@@ -606,7 +613,15 @@ class NotionController extends ChangeNotifier
 
   void _syncSoon() {
     if (!autoSync || !connected) return;
-    Timer.run(() => unawaited(sync()));
+    _later();
+  }
+
+  /// One sync a moment from now, however many times it is asked for.
+  void _later() {
+    _soon ??= Timer(syncDelay, () {
+      _soon = null;
+      if (!_disposed) unawaited(sync());
+    });
   }
 
   // Syncing ----------------------------------------------------------------------
@@ -1067,7 +1082,7 @@ class NotionController extends ChangeNotifier
 
   void _flushSoon() {
     if (!autoSync || _outbox.isEmpty) return;
-    Timer.run(() => unawaited(sync()));
+    _later();
   }
 
   // The timer's study sessions ------------------------------------------------
@@ -1364,6 +1379,7 @@ class NotionController extends ChangeNotifier
     _disposed = true;
     _timer?.cancel();
     _again?.cancel();
+    _soon?.cancel();
     if (autoSync) WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

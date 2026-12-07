@@ -10,7 +10,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.Bundle
+import android.os.SystemClock
+import android.view.View
+import android.widget.RemoteViews
 
 /**
  * Timer notifications, without any library:
@@ -32,8 +34,6 @@ object PomoNotifier {
     const val CHANNEL_RUNNING = "timer_countdown"
     private const val OLD_CHANNEL_RUNNING = "timer_running"
 
-    /** Android 16 Live Updates (status bar chip, lock screen); API 36.1. */
-    private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
     const val EXTRA_TITLE = "title"
     const val EXTRA_BODY = "body"
     const val EXTRA_KIND = "kind"
@@ -41,6 +41,13 @@ object PomoNotifier {
     const val EXTRA_RUNNING_TITLE = "runningTitle"
     const val EXTRA_RUNNING_TEXT = "runningText"
     const val KIND_PAUSE = "pause"
+
+    /**
+     * Pomo is on screen. Time's up then needs no notification: the app
+     * shows it and plays its own sound (v1.1.0), instead of both at once.
+     */
+    @Volatile
+    var appVisible = false
 
     private const val ID_RUNNING = 1
     private const val ID_DONE = 2
@@ -120,6 +127,7 @@ object PomoNotifier {
         runningText: String,
     ) {
         postRunning(context, endMs, runningTitle, runningText, countdown = true)
+        if (appVisible) return
         val builder = builder(context, CHANNEL_DONE)
             .setSmallIcon(R.drawable.ic_stat_pomo)
             .setContentTitle(title)
@@ -136,7 +144,13 @@ object PomoNotifier {
         post(context, ID_PAUSE, builder.build())
     }
 
-    /** The ongoing notification: a countdown to [endMs], or still (paused). */
+    /**
+     * The ongoing notification: a countdown to [endMs], or still (paused).
+     *
+     * Its body is our own layout (v1.1.0): the phase and cycle on the left
+     * and the time left large on the right. The standard countdown sits in
+     * the title row, which One UI draws small and glued to the title.
+     */
     private fun postRunning(
         context: Context,
         endMs: Long,
@@ -144,24 +158,35 @@ object PomoNotifier {
         runningText: String,
         countdown: Boolean,
     ) {
+        val body = RemoteViews(context.packageName, R.layout.notification_countdown).apply {
+            setTextViewText(R.id.title, runningTitle)
+            setTextViewText(R.id.text, runningText)
+            if (countdown) {
+                // A Chronometer counts on the elapsed-time clock.
+                val base = SystemClock.elapsedRealtime() + (endMs - System.currentTimeMillis())
+                setChronometer(R.id.countdown, base, null, true)
+                setChronometerCountDown(R.id.countdown, true)
+                setViewVisibility(R.id.countdown, View.VISIBLE)
+            } else {
+                setViewVisibility(R.id.countdown, View.GONE)
+            }
+        }
         val builder = builder(context, CHANNEL_RUNNING)
             .setSmallIcon(R.drawable.ic_stat_pomo)
+            // Still set for screen readers, watches and anything that does
+            // not draw the custom body.
             .setContentTitle(runningTitle)
             .setContentText(runningText)
+            .setStyle(Notification.DecoratedCustomViewStyle())
+            .setCustomContentView(body)
             .setContentIntent(openApp(context))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setShowWhen(countdown)
-            .setWhen(endMs)
-            .setUsesChronometer(countdown)
-            .setChronometerCountDown(true)
+            // The time is in the body, not in the header.
+            .setShowWhen(false)
             // Shown in full on the lock screen: phase, cycle and time left.
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_PROGRESS)
-            // Android 16+: ask to be a Live Update (the countdown as a chip
-            // in the status bar and at the top of the lock screen). Older
-            // versions ignore the extra; the user can turn it off.
-            .addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
         if (Build.VERSION.SDK_INT < 26) {
             @Suppress("DEPRECATION")
             builder.setPriority(Notification.PRIORITY_DEFAULT)
@@ -173,6 +198,7 @@ object PomoNotifier {
     fun showDone(context: Context, title: String, body: String) {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.cancel(ID_RUNNING)
+        if (appVisible) return
         val builder = builder(context, CHANNEL_DONE)
             .setSmallIcon(R.drawable.ic_stat_pomo)
             .setContentTitle(title)

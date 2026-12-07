@@ -37,13 +37,14 @@ class AppServices {
   /// Wires up the app on an open database (also used by tests).
   factory AppServices.fromDatabase(
     PomoDatabase db, {
-    TimerAlerts alerts = const PlatformTimerAlerts(),
+    TimerAlerts? alerts,
     AppBlocker? appBlocker,
     Clock clock = const SystemClock(),
     String? device,
     TokenStore notionTokens = const SecureTokenStore(),
     NotionTransport Function()? notionTransport,
     Future<void> Function(Duration)? notionSleep,
+    Duration notionSyncDelay = const Duration(milliseconds: 1500),
   }) {
     final taskRepo = TaskRepository(db, clock)..seedIfEmpty();
     final tasks = TasksController(taskRepo);
@@ -60,13 +61,14 @@ class AppServices {
       dayStartHour: () => settings.value.dayStartHour,
       transport: notionTransport,
       sleep: notionSleep,
+      syncDelay: notionSyncDelay,
     );
     final timer = TimerController(
       db: db,
       tasks: tasks,
       sessions: sessions,
       kv: kv,
-      alerts: SettingsAwareAlerts(alerts, settings),
+      alerts: SettingsAwareAlerts(alerts ?? PlatformTimerAlerts(), settings),
       clock: clock,
       device: device,
       rules: () => settings.value.timerRules,

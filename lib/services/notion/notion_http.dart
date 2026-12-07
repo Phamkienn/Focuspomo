@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'notion_errors.dart';
@@ -242,15 +243,8 @@ class NotionHttp implements NotionTransport {
         request.add(bytes);
       }
       final response = await request.close().timeout(timeout);
-      final text = await _read(response).timeout(timeout);
-      Object? json;
-      if (text.isNotEmpty) {
-        try {
-          json = jsonDecode(text);
-        } on FormatException {
-          json = null;
-        }
-      }
+      final bytes = await _read(response).timeout(timeout);
+      final json = await _decode(bytes);
       final retry = int.tryParse(
         response.headers.value('retry-after')?.trim() ?? '',
       );
@@ -279,7 +273,25 @@ class NotionHttp implements NotionTransport {
     }
   }
 
-  Future<String> _read(HttpClientResponse response) async {
+  /// Larger answers (a Schedule or Focus Log page) are decoded off the
+  /// UI thread, so a sync never makes a running animation stutter.
+  static const _decodeAside = 16 * 1024;
+
+  static Object? _parse(Uint8List bytes) {
+    if (bytes.isEmpty) return null;
+    try {
+      return jsonDecode(utf8.decode(bytes, allowMalformed: true));
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static Future<Object?> _decode(Uint8List bytes) async {
+    if (bytes.length < _decodeAside) return _parse(bytes);
+    return Isolate.run(() => _parse(bytes));
+  }
+
+  Future<Uint8List> _read(HttpClientResponse response) async {
     final declared = response.contentLength;
     if (declared > maxResponseBytes) {
       throw const NotionException(NotionErrorKind.badResponse);
@@ -291,7 +303,7 @@ class NotionHttp implements NotionTransport {
         throw const NotionException(NotionErrorKind.badResponse);
       }
     }
-    return utf8.decode(bytes.takeBytes(), allowMalformed: true);
+    return bytes.takeBytes();
   }
 
   void _reset() {

@@ -95,7 +95,7 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
   - **Xoay ngang** (Samsung, iPad): đồng hồ và các nút quanh nó **to ra theo chiều thấp của màn hình** thay vì phóng to cả
     giao diện. **Cỡ giao diện → Tự động** trở lại 100% trên mọi máy (vẫn chọn tay được 115–150%).
   - Sửa lỗi: buổi được thêm vào Schedule từ trước (ví dụ cả tuần sau) không bao giờ được đọc to-do, nên chỉ hiện một block.
-- **v1.0.0** ✅ (bản này, bản hoàn chỉnh):
+- **v1.0.0** ✅ (bản hoàn chỉnh):
   - **Giữ 10 giây để dừng** trên mọi máy (Samsung, iPad, Windows), có chặn app hay không. Trước đây máy không chặn app
     (iPad) chỉ cần giữ 1,5 giây. **Nghiêm ngặt** giờ là: đang chặn thì không sửa được danh sách, và dừng nghỉ cũng phải giữ 10 giây.
   - **Xoay ngang trên Samsung**: dòng task, chấm cycle, ghi chú chặn app, nút **Tạm dừng** và thanh giữ 10 giây không còn
@@ -103,6 +103,20 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
     trên thanh giữ; chữ phía trên tự thu nhỏ một chút nếu màn hình thấp.
   - **Xoay iPad**: đống cà chua xoay theo màn hình, quả nào nằm đâu vẫn nằm đó, không còn bị dồn vào một góc rồi đổ lại;
     trọng lực đúng hướng ngay khi xoay (trước đây iPad báo hướng màn hình chậm khoảng nửa giây nên cà chua lăn sai hướng).
+- **v1.1.0** ✅ (bản này), sửa theo lần dùng thử trên Samsung và iPad:
+  - **Xoay ngang**: từ cycle 2 trở đi (có dòng "Hết giờ nghỉ · sẵn sàng chưa?" và nút **Về cycle 1**) các khối không còn
+    chồng lên nhau. Khi xoay ngang, **Bắt đầu** và **Về cycle 1** nằm cạnh nhau ở cuối màn hình; lúc nghỉ, nút **Dừng nghỉ**
+    cũng vậy. Cả cụm nằm **giữa màn hình** trên Samsung (trước đây lệch sang phải vì phần chừa cho camera chỉ ở một bên).
+  - **Chữ nhỏ lại khi xoay ngang**: đồng hồ vẫn to; tên task, chấm cycle, ghi chú và các nút chỉ to vừa phải.
+  - **Thông báo đếm ngược** (Samsung): chữ "Đang tập trung" và cycle bên trái, **đồng hồ to bên phải**, không còn dính vào
+    tiêu đề.
+  - **Giữ màn hình sáng** khi đang tập trung hoặc nghỉ, lúc Pomo đang mở. Tắt được: **Cài đặt** → **Âm thanh & màn hình**.
+  - **Âm thanh riêng của Pomo** (tự tạo, không lấy của app khác): bắt đầu, tạm dừng, tiếp tục, dừng, hết giờ tập trung, xong
+    cả chuỗi, bắt đầu nghỉ, hết giờ nghỉ. Kêu khi Pomo đang mở; app đóng thì vẫn là thông báo như cũ. Theo âm lượng hệ thống
+    và thông báo của máy, máy để im lặng thì không kêu. Tắt: **Cài đặt** → **Âm thanh & màn hình** → **Âm thanh**.
+  - **Mượt hơn** khi bấm Bắt đầu, lúc hết giờ và khi bấm Nghỉ: màn hình không dựng lại mọi thứ ở từng khung hình, bỏ hiệu ứng
+    nhoè (tốn máy nhất), đồng bộ Notion đợi chuyển cảnh xong mới chạy, thông báo Samsung được tạo ở luồng riêng.
+  - Bỏ quyền Live Update của Android 16 (thông báo bố cục mới không dùng được chip trên thanh trạng thái).
 - Lộ trình đầy đủ: [docs/PLAN.md](docs/PLAN.md) mục 7. Thiết kế: [docs/design/DESIGN_REFERENCE.md](docs/design/DESIGN_REFERENCE.md).
 
 ## Cách dùng nhanh
@@ -125,6 +139,8 @@ App Pomodoro cá nhân cho **Samsung (Android), iPad và Windows**. Repo private
 | Cài đặt | Vuốt **sang phải** (hoặc nút ☰) |
 | Đẩy đống cà chua | Chạm vào đống, hoặc nghiêng/lật máy (Samsung, iPad). Máy nằm phẳng thì cà chua nằm dưới đáy |
 | Chữ và nút to hơn | **Cài đặt** → **Giao diện** → **Cỡ giao diện** |
+| Tắt hoặc bật âm thanh | **Cài đặt** → **Âm thanh & màn hình** → **Âm thanh** (rung: **Rung nhẹ**) |
+| Màn hình không tự tắt khi đang chạy | Sẵn bật. Muốn tắt: **Cài đặt** → **Âm thanh & màn hình** → **Giữ màn hình sáng** |
 | Xem giờ mà không mở khoá | Bật màn hình lên: đếm giờ nằm trên màn hình khoá. Không thấy thì xem [mục này](#đếm-giờ-trên-màn-hình-khoá) |
 | Kết nối Notion | Tạo connection ở Developer portal trên trình duyệt, rồi **Cài đặt** → **Notion** → **Notion Schedule** → dán API token. Xem [mục này](#kết-nối-notion-schedule) |
 | Học theo lịch Notion | Nút **Hôm nay** (tờ lịch, góc trên bên trái) → **Bắt đầu cả buổi**, hoặc chạm một block để chạy riêng |
@@ -159,6 +175,7 @@ thống là **không** lấy nội dung cửa sổ (chi tiết: [SECURITY.md](SE
 
 Lần đầu bấm **Bắt đầu**, Samsung và iPad hỏi quyền thông báo: chọn **Cho phép** để được báo khi hết giờ lúc app đang đóng.
 Windows chưa có thông báo khi app đóng; khi app đang mở (kể cả thu nhỏ) thì phát âm báo.
+Khi Pomo đang mở trên màn hình, Samsung và iPad không hiện thông báo hết giờ mà phát âm thanh của Pomo (và rung).
 
 ### Đếm giờ trên màn hình khoá
 
@@ -172,7 +189,8 @@ Chỉ có "Đang tập trung", "Nghỉ ngắn", số cycle và giờ: **không c
    và tắt **Ẩn nội dung**.
 2. **Cài đặt** → **Ứng dụng** → **Pomo** → **Thông báo**: bật, và bật mục **Đếm ngược** (mục cũ "Đang chạy" của bản 0.5.0 đã bỏ).
 
-Android 16 trở lên còn có thể hiện đếm giờ thành chip nhỏ trên thanh trạng thái (Live Update), tuỳ máy.
+Thông báo có chữ bên trái và đồng hồ đếm ngược to bên phải (từ v1.1.0). Bản này không còn hiện thành chip trên thanh trạng
+thái của Android 16.
 
 **iPad** (iPadOS 17 trở lên): Pomo dùng **Hoạt động trực tiếp** (Live Activity), không cần quyền gì thêm. Nếu không hiện:
 
@@ -301,7 +319,7 @@ miễn phí khi cài. Không cần máy Mac, không tốn tiền; đổi lại p
 
 **Lấy file `.ipa`**
 
-5. Trên GitHub: tab **Actions** → **Build iPad (unsigned .ipa)** → **Run workflow** (để *Use workflow from* là `main`). Ô *release-tag* gõ `v1.0.0`
+5. Trên GitHub: tab **Actions** → **Build iPad (unsigned .ipa)** → **Run workflow** (để *Use workflow from* là `main`). Ô *release-tag* gõ `v1.1.0`
    để file được đính luôn vào mục **Releases** của bản đó. Chờ khoảng 15–25 phút.
 6. Tải `pomo-1.0.0-…-ipad-unsigned.ipa` ở **Releases** (hoặc trong lần chạy workflow, mục *Artifacts*, giữ 14 ngày).
 
@@ -333,8 +351,8 @@ miễn phí khi cài. Không cần máy Mac, không tốn tiền; đổi lại p
 | Workflow | Chạy khi | Kết quả |
 |---|---|---|
 | **CI** | Mỗi lần push | Quét secret, kiểm tra chỉ có đường mạng tới `api.notion.com`, kiểm tra code, test, build APK (mở lần chạy → mục *Artifacts*) |
-| **Release** | Bấm tay: tab **Actions** → **Release** → **Run workflow** → gõ phiên bản ghi trong `pubspec.yaml` (bản này: `v1.0.0`). Gõ sai thì workflow dừng và báo số đúng | APK + bản Windows → mục **Releases** |
-| **Build iPad** | Bấm tay, ô *release-tag* gõ tag cần đính (ví dụ `v1.0.0`) | File `.ipa` (máy macOS tốn quota gấp ~10 lần nên không chạy tự động). Cài: [Cài trên iPad](#cài-trên-ipad-miễn-phí) |
+| **Release** | Bấm tay: tab **Actions** → **Release** → **Run workflow** → gõ phiên bản ghi trong `pubspec.yaml` (bản này: `v1.1.0`). Gõ sai thì workflow dừng và báo số đúng | APK + bản Windows → mục **Releases** |
+| **Build iPad** | Bấm tay, ô *release-tag* gõ tag cần đính (ví dụ `v1.1.0`) | File `.ipa` (máy macOS tốn quota gấp ~10 lần nên không chạy tự động). Cài: [Cài trên iPad](#cài-trên-ipad-miễn-phí) |
 | **Create Android release key** | Bấm tay, **chỉ một lần** (các bước ở [SECURITY.md](SECURITY.md)) | Tạo khoá ký Android, lưu vào secret, kèm bản sao lưu mã hoá cho bạn giữ |
 
 ## Cấu trúc

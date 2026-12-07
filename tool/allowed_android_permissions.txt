@@ -14,12 +14,6 @@ android.permission.POST_NOTIFICATIONS
 android.permission.USE_EXACT_ALARM
 android.permission.SCHEDULE_EXACT_ALARM
 #
-# Android 16+ Live Updates: the running countdown may be promoted to the
-# status bar chip and the top of the lock screen (v0.5.1). Install-time,
-# no data access; the user can switch it off in the app's notification
-# settings.
-android.permission.POST_PROMOTED_NOTIFICATIONS
-#
 # Notion Schedule sync (Phase 3, v0.6.0): HTTPS to api.notion.com only.
 # Every request is checked in lib/services/notion/notion_http.dart (host,
 # scheme, port, path, method, body); tool/check_network.sh fails CI if

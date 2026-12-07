@@ -267,7 +267,7 @@ Vd buổi W1 · Part 5+6, nếu chọn 1×20m + 1×15m + 2×20m: 4 cycle, 75 ph�
 6. ✅ Phase 1b (v0.3.0, sửa theo góp ý ở v0.3.1).
 7. ✅ Phase 1c (v0.4.0): tạm dừng do làm phiền, tự chạy tiếp, giờ bắt đầu ngày.
 8. ✅ Phase 2 (v0.5.0): chặn app trên Samsung (Trợ năng) và Windows, nhắc bật Tập trung trên iPad.
-9. ✅ v0.5.1: đếm giờ trên màn hình khoá (Samsung: thông báo im lặng hiện trên màn hình khoá, Live Update trên Android 16;
+9. ✅ v0.5.1: đếm giờ trên màn hình khoá (Samsung: thông báo im lặng hiện trên màn hình khoá;
    iPad: Hoạt động trực tiếp, iPadOS 17+), thông báo không ghi tên task, **Cỡ giao diện** (Tự động to hơn trên iPad),
    chặn app chắc hơn, hướng dẫn cài khi Play Protect chặn.
 10. ✅ Phase 3 (v0.6.0): Notion Schedule. Bạn tạo integration Notion cho từng máy (app hướng dẫn trong
@@ -280,4 +280,8 @@ Vd buổi W1 · Part 5+6, nếu chọn 1×20m + 1×15m + 2×20m: 4 cycle, 75 ph�
    sửa lỗi to-do của các buổi tạo trước không được đọc.
 12. ✅ **v1.0.0** (bản hoàn chỉnh): giữ 10 giây để dừng trên mọi máy; xoay ngang trên Samsung không còn chữ, nút Tạm dừng
    và thanh giữ chồng lên nhau; xoay iPad thì đống cà chua xoay theo, trọng lực đúng hướng ngay.
-13. Tiếp theo: Phase 5, hoàn thiện (widget, Quick Settings, âm thanh nền, backup), theo nhu cầu.
+13. ✅ **v1.1.0** (sửa theo lần dùng thử): xoay ngang từ cycle 2 không còn chồng khối, Bắt đầu và Về cycle 1 cạnh nhau, cả
+   cụm nằm giữa màn hình, chữ phụ nhỏ lại; thông báo đếm ngược bố cục mới (đồng hồ to bên phải); giữ màn hình sáng khi
+   đang chạy; âm thanh riêng cho bắt đầu, tạm dừng, tiếp tục, dừng, hết giờ, xong chuỗi, nghỉ; bấm Bắt đầu, hết giờ, Nghỉ
+   mượt hơn (bỏ hiệu ứng nhoè, Notion và thông báo không chạy giữa chuyển cảnh).
+14. Tiếp theo: Phase 5, hoàn thiện (widget, Quick Settings, âm thanh nền, backup), theo nhu cầu.

@@ -236,13 +236,15 @@ class SettingsScreen extends StatelessWidget {
                                 ),
                               ],
                             ),
-                          const GroupTitle('Khi hết giờ'),
+                          const GroupTitle('Âm thanh & màn hình'),
                           GroupCard(
                             children: [
                               _SwitchRow(
                                 icon: Icons.volume_up_rounded,
                                 title: 'Âm thanh',
-                                subtitle: 'Khi app đang mở',
+                                subtitle:
+                                    'Bắt đầu, tạm dừng, hết giờ, nghỉ · '
+                                    'khi app đang mở',
                                 value: s.sound,
                                 onChanged: (on) =>
                                     update((s) => s.copyWith(sound: on)),
@@ -255,6 +257,16 @@ class SettingsScreen extends StatelessWidget {
                                 value: s.haptics,
                                 onChanged: (on) =>
                                     update((s) => s.copyWith(haptics: on)),
+                              ),
+                              _SwitchRow(
+                                icon: Icons.light_mode_outlined,
+                                title: 'Giữ màn hình sáng',
+                                subtitle:
+                                    'Khi đang tập trung hoặc nghỉ, '
+                                    'lúc Pomo đang mở',
+                                value: s.keepScreenOn,
+                                onChanged: (on) =>
+                                    update((s) => s.copyWith(keepScreenOn: on)),
                               ),
                             ],
                           ),

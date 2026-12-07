@@ -5,7 +5,7 @@ publish_to: 'none'
 # version = name+build. CI replaces the build number with the commit count,
 # so every newer build installs over the older one. Release checks that the
 # version typed when running it matches this name (v0.3.1 here).
-version: 1.0.0+1
+version: 1.1.0+1
 
 environment:
   sdk: ^3.14.0
@@ -40,6 +40,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    # Pomo's own sounds, made from scratch by tool/make_sounds.py.
+    - assets/sounds/
   fonts:
     # Nunito (SIL Open Font License 1.1, see assets/fonts/OFL.txt).
     # Static weights cut from the official variable font in google/fonts.

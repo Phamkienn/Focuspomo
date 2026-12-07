@@ -13,6 +13,7 @@ import '../../domain/task.dart';
 import '../../domain/timer_engine.dart';
 import '../../services/timer_alerts.dart';
 import '../tasks/tasks_controller.dart';
+import 'timer_cues.dart';
 
 /// Runs the timer for the UI: applies [TimerEngine] steps, saves sessions and
 /// the timer state in one transaction, keeps notifications in step, and
@@ -70,6 +71,9 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
   Timer? _ticker;
   String? _alertKey;
   bool _disposed = false;
+
+  /// Whether the screen is being kept on (a focus or break runs).
+  bool? _awake;
 
   /// Bumped whenever a session is saved or changed (statistics listen).
   final ValueNotifier<int> sessionsVersion = ValueNotifier(0);
@@ -320,10 +324,17 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
       }
     });
 
+    final before = _state;
     _state = next;
     if (saved) sessionsVersion.value++;
-    if (live && step.events.any((e) => e is SegmentEnded || e is PauseEnded)) {
-      _alerts.ring();
+    if (live) {
+      final cue = timerCue(before, next, step.events);
+      if (cue != null) _alerts.cue(cue);
+    }
+    final awake = next.isRunning;
+    if (awake != _awake) {
+      _awake = awake;
+      _alerts.keepScreenOn(awake);
     }
     _syncAlerts();
     _syncTicker();
@@ -493,6 +504,7 @@ class TimerController extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    if (_awake ?? false) _alerts.keepScreenOn(false);
     _ticker?.cancel();
     tasks.removeListener(_onTasksChanged);
     WidgetsBinding.instance.removeObserver(this);

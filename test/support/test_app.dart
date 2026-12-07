@@ -22,7 +22,15 @@ class FakeAlerts implements TimerAlerts {
   String? doneTitle;
   String? doneBody;
   PauseAlert? pause;
-  int rings = 0;
+
+  /// Every cue so far, in order.
+  final cues = <TimerCue>[];
+
+  /// Time's-up cues (what used to be a ring).
+  int get rings => cues.where((c) => c.alert).length;
+
+  /// Whether the screen is kept on now.
+  bool screenOn = false;
 
   @override
   Future<void> requestPermission() async => calls.add('permission');
@@ -52,14 +60,21 @@ class FakeAlerts implements TimerAlerts {
     pause = null;
   }
 
-  /// The sound and vibration flags of the last [ring].
+  /// The sound and vibration flags of the last time's-up cue.
   (bool, bool)? lastRing;
 
+  /// The sound flag of the last cue.
+  bool? lastSound;
+
   @override
-  void ring({bool sound = true, bool haptics = true}) {
-    rings++;
-    lastRing = (sound, haptics);
+  void cue(TimerCue cue, {bool sound = true, bool haptics = true}) {
+    cues.add(cue);
+    lastSound = sound;
+    if (cue.alert) lastRing = (sound, haptics);
   }
+
+  @override
+  void keepScreenOn(bool on) => screenOn = on;
 }
 
 /// A blocker that records what the app asked it to block.
@@ -140,6 +155,7 @@ class TestDevice {
       notionTokens: notionTokens,
       notionTransport: () => notion,
       notionSleep: (_) async {},
+      notionSyncDelay: Duration.zero,
     );
   }
 }

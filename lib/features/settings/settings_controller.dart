@@ -22,6 +22,7 @@ class AppSettings {
     this.blockInBreaks = false,
     this.focusReminder = true,
     this.uiScale = 0,
+    this.keepScreenOn = true,
   });
 
   /// Choices offered on the Settings screen.
@@ -31,7 +32,8 @@ class AppSettings {
 
   final ThemeMode themeMode;
 
-  /// A sound when time is up while the app is open.
+  /// Pomo's sounds while the app is open: start, pause, stop, time's up,
+  /// breaks.
   final bool sound;
 
   /// Light vibrations: time's up, hold to stop, a tomato landing.
@@ -70,6 +72,9 @@ class AppSettings {
   /// (larger on tablets such as the iPad).
   final int uiScale;
 
+  /// The screen stays on while a focus or break runs and Pomo is in front.
+  final bool keepScreenOn;
+
   TimerRules get timerRules => TimerRules(
     maxPauses: maxPauses,
     pauseMinutes: pauseMinutes,
@@ -90,6 +95,7 @@ class AppSettings {
     bool? blockInBreaks,
     bool? focusReminder,
     int? uiScale,
+    bool? keepScreenOn,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -105,6 +111,7 @@ class AppSettings {
       blockInBreaks: blockInBreaks ?? this.blockInBreaks,
       focusReminder: focusReminder ?? this.focusReminder,
       uiScale: uiScale ?? this.uiScale,
+      keepScreenOn: keepScreenOn ?? this.keepScreenOn,
     );
   }
 
@@ -123,6 +130,7 @@ class AppSettings {
     'blockInBreaks': blockInBreaks,
     'focusReminder': focusReminder,
     'uiScale': uiScale,
+    'keepScreenOn': keepScreenOn,
   };
 
   /// Defaults for anything missing or not understood.
@@ -152,6 +160,7 @@ class AppSettings {
       blockInBreaks: flag('blockInBreaks', otherwise: false),
       focusReminder: flag('focusReminder'),
       uiScale: choice('uiScale', UiScaleData.choices, 0),
+      keepScreenOn: flag('keepScreenOn'),
     );
   }
 
@@ -170,7 +179,8 @@ class AppSettings {
       other.strictBlock == strictBlock &&
       other.blockInBreaks == blockInBreaks &&
       other.focusReminder == focusReminder &&
-      other.uiScale == uiScale;
+      other.uiScale == uiScale &&
+      other.keepScreenOn == keepScreenOn;
 
   @override
   int get hashCode => Object.hash(
@@ -187,6 +197,7 @@ class AppSettings {
     blockInBreaks,
     focusReminder,
     uiScale,
+    keepScreenOn,
   );
 }
 
@@ -212,13 +223,18 @@ class SettingsController extends ChangeNotifier {
   }
 }
 
-/// [TimerAlerts] that follow the sound and vibration settings when time is
-/// up inside the app. Notifications keep the system's own settings.
+/// [TimerAlerts] that follow the sound, vibration and screen settings
+/// inside the app. Notifications keep the system's own settings.
 class SettingsAwareAlerts implements TimerAlerts {
-  SettingsAwareAlerts(this._inner, this._settings);
+  SettingsAwareAlerts(this._inner, this._settings) {
+    _settings.addListener(_applyScreen);
+  }
 
   final TimerAlerts _inner;
   final SettingsController _settings;
+
+  /// What the timer asked for, before the setting.
+  bool _running = false;
 
   @override
   Future<void> requestPermission() => _inner.requestPermission();
@@ -244,8 +260,17 @@ class SettingsAwareAlerts implements TimerAlerts {
   Future<void> cancel() => _inner.cancel();
 
   @override
-  void ring({bool sound = true, bool haptics = true}) {
+  void cue(TimerCue cue, {bool sound = true, bool haptics = true}) {
     final s = _settings.value;
-    _inner.ring(sound: sound && s.sound, haptics: haptics && s.haptics);
+    _inner.cue(cue, sound: sound && s.sound, haptics: haptics && s.haptics);
   }
+
+  @override
+  void keepScreenOn(bool on) {
+    _running = on;
+    _applyScreen();
+  }
+
+  void _applyScreen() =>
+      _inner.keepScreenOn(_running && _settings.value.keepScreenOn);
 }

@@ -11,11 +11,14 @@
    Thêm một dòng vào danh sách đó là một quyết định bảo mật, phải ghi lý do trong commit.
    Hiện app chỉ xin: **thông báo** (`POST_NOTIFICATIONS`), **báo thức đúng giờ**
    (`USE_EXACT_ALARM`, và `SCHEDULE_EXACT_ALARM` chỉ cho Android 12) để báo hết giờ khi app đóng,
-   `POST_PROMOTED_NOTIFICATIONS` (từ v0.5.1) để Android 16 hiện đếm ngược thành Live Update (chỉ là cách hiển thị),
    và **Internet** (từ v0.6.0) chỉ cho Notion (mục 7). Phase 0–2 (v0.1–v0.5) không có quyền Internet.
    **Màn hình khoá**: đếm ngược và mọi thông báo của Pomo (Samsung), Hoạt động trực tiếp (iPad) chỉ ghi "Đang tập trung",
    "Nghỉ ngắn", số cycle và giờ; **không có tên task**, tên block hay nội dung Notion nào. Test trong CI kiểm tra từng chữ
    app gửi vào thông báo. Hoạt động trực tiếp trên iPad không xin push token: chỉ app trên máy cập nhật được.
+   `POST_PROMOTED_NOTIFICATIONS` (Live Update của Android 16, v0.5.1–v1.0.0) đã bỏ từ v1.1.0: thông báo đếm ngược
+   giờ có bố cục riêng, Android không đưa loại này lên chip thanh trạng thái nên quyền đó không còn dùng.
+   Giữ màn hình sáng (v1.1.0) dùng cờ của cửa sổ app (Android), `isIdleTimerDisabled` (iPad) và
+   `SetThreadExecutionState` (Windows), chỉ khi Pomo đang mở và đang chạy: không cần quyền gì.
 4. **Không SDK bên thứ ba** (analytics, quảng cáo, báo lỗi). Ngoài Notion (mục 7), app không gửi dữ liệu đi đâu.
    Analytics của Flutter cũng tắt khi build.
 5. **Dữ liệu trên máy** (từ Phase 1a): một file SQLite mã hoá bằng SQLite3MultipleCiphers (ChaCha20-Poly1305).
