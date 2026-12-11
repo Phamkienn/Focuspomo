@@ -21,7 +21,7 @@ dependencies:
   material_ui: ^1.5.0
   path_provider: ^2.1.6
   sensors_plus: ^7.1.1
-  sqlite3: ^3.9.2
+  sqlite3: ^3.9.3
   win32: ^6.4.0
 
 # SQLite3MultipleCiphers instead of plain SQLite: the local database is
